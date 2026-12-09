@@ -21431,7 +21431,7 @@ function printTermFinancialReport() {
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Three Rivers Academy - Financial Report</title>
+            <title>Nexmesh Skools - Financial Report</title>
             <meta charset="UTF-8">
             <style>
                 body {
@@ -21508,6 +21508,10 @@ function printTermFinancialReport() {
         printWindow.print();
     };
 }
+
+document
+    .getElementById("printTermFinancialReport")
+    ?.addEventListener("click", printTermFinancialReport);
 
 // ==========================================
 // FEE MANAGEMENT CATEGORY NAVIGATION
