@@ -28,6 +28,18 @@ function nexmeshInlineString(value) {
     return nexmeshEscapeHTML(JSON.stringify(String(value ?? "")));
 }
 
+function nexmeshSafeImageURL(value) {
+    try {
+        const url = new URL(String(value ?? ""), window.location.origin);
+        if (url.protocol === "https:" || url.origin === window.location.origin) {
+            return url.href;
+        }
+    } catch (_) {
+        // Invalid or unsafe image URL.
+    }
+    return "";
+}
+
 
 
 // ==========================================
@@ -2637,7 +2649,7 @@ function getGradeClass(percentage) {
                             </strong>
 
                             <span>
-                                ${subjectCode}
+                                ${nexmeshEscapeHTML(subjectCode)}
                             </span>
 
                         </div>
@@ -3545,7 +3557,7 @@ async function loadFullTimetable() {
 
                             ${
                                 subjectCode
-                                    ? `<span>${subjectCode}</span>`
+                                    ? `<span>${nexmeshEscapeHTML(subjectCode)}</span>`
                                     : ""
                             }
 
@@ -5074,11 +5086,13 @@ async function loadAdminStudents() {
                 .toUpperCase()
             : "S";
 
-        const photo = student.profile_photo_url
+        const safePhotoURL = nexmeshSafeImageURL(student.profile_photo_url);
+
+        const photo = safePhotoURL
             ? `
                 <img
-                    src="${student.profile_photo_url}"
-                    alt="${student.full_name || "Student"}"
+                    src="${nexmeshEscapeHTML(safePhotoURL)}"
+                    alt="${nexmeshEscapeHTML(student.full_name || "Student")}"
                     class="student-admin-photo"
                 >
             `
@@ -5348,7 +5362,7 @@ async function loadAdminTeachers() {
                 <div class="student-admin-info">
 
                     <div class="student-admin-avatar">
-                        ${initials}
+                        ${nexmeshEscapeHTML(initials)}
                     </div>
 
                     <div class="student-admin-details">
@@ -11313,9 +11327,9 @@ async function loadTeacherStudentConduct(
                             </h4>
 
                             <span
-                                class="teacher-conduct-record-type ${recordType}"
+                                class="teacher-conduct-record-type ${nexmeshEscapeHTML(recordType)}"
                             >
-                                ${recordType}
+                                ${nexmeshEscapeHTML(recordType)}
                             </span>
 
                         </div>
@@ -12337,7 +12351,7 @@ async function loadTeacherAssignments() {
                             <span class="teacher-assignment-subject">
                                 ${
                                     subject
-                                        ? subject.name
+                                        ? nexmeshEscapeHTML(subject.name)
                                         : "Unknown Subject"
                                 }
                             </span>
