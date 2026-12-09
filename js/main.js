@@ -3543,7 +3543,7 @@ async function loadFullTimetable() {
                             </strong>
 
                             <span>
-                                ${endTime}
+                                ${nexmeshEscapeHTML(endTime)}
                             </span>
 
                         </div>
@@ -3562,9 +3562,9 @@ async function loadFullTimetable() {
                             }
 
                             <small>
-                                ${teacher}
+                                ${nexmeshEscapeHTML(teacher)}
                                 •
-                                ${room}
+                                ${nexmeshEscapeHTML(room)}
                             </small>
 
                         </div>
@@ -4153,8 +4153,7 @@ async function loadAssignmentsPage() {
 
                 <div class="assignment-page-icon">
 
-                    ${subjectName
-                        .charAt(0)
+                    ${nexmeshEscapeHTML(subjectName).charAt(0)
                         .toUpperCase()}
 
                 </div>
@@ -6356,7 +6355,7 @@ async function resetStudentPassword(studentId) {
         }
 
         if (!accountData || !accountData.success) {
-            console.error("PASSWORD RESET RESPONSE:", accountData);
+            console.error("Password reset request returned an unsuccessful response.");
 
             alert(accountData?.error || "Password reset failed.");
             return;
@@ -6844,8 +6843,7 @@ else {
     ) {
 
         console.error(
-            "STUDENT ACCOUNT RESPONSE:",
-            accountData
+            "Student account creation failed."
         );
 
         message.textContent =
@@ -7867,7 +7865,7 @@ async function loadAdminAttendance() {
 
                     <div class="admin-attendance-avatar">
 
-                        ${initials}
+                        ${nexmeshEscapeHTML(initials)}
 
                     </div>
 
@@ -20247,14 +20245,14 @@ function renderFeeAuditLogs() {
         row.innerHTML = `
             <td>${date}</td>
             <td></td>
-            <td>${recordNames[log.entity_type] || log.entity_type}</td>
-            <td>${actionLabels[log.action] || log.action}</td>
+            <td>${nexmeshEscapeHTML(recordNames[log.entity_type] || log.entity_type)}</td>
+            <td>${nexmeshEscapeHTML(actionLabels[log.action] || log.action)}</td>
             <td></td>
             <td></td>
         `;
 
         row.cells[1].textContent =
-            `${nexmeshEscapeHTML(studentName)} (${admission})`;
+            `${studentName} (${nexmeshEscapeHTML(admission)})`;
 
         row.cells[4].textContent = adminName;
 
@@ -20957,7 +20955,7 @@ const classNames = schoolClasses;
                 const row = document.createElement("tr");
 
                 row.innerHTML = `
-                    <td><strong>${className}</strong></td>
+                    <td><strong>${nexmeshEscapeHTML(className)}</strong></td>
                     <td>${report.students}</td>
                     <td>${report.paid}</td>
                     <td>${report.partial}</td>
