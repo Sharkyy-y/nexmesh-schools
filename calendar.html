@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0>
+    <title>Student Portal | Nexmesh Skools</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+    <link rel="stylesheet" href="css/mobile-dashboard.css">
+    <link rel="stylesheet" href="css/calendar.css">
+    <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body class="student-portal" data-calendar-role="student">
+<div class="dashboard-layout">
+<aside class="sidebar">
+<div class="sidebar-logo"><div class="logo-icon">N</div><span>Student Portal</span></div>
+<nav class="sidebar-nav">
+<a href="student-dashboard.html" class="nav-item"><span>⌂</span>Dashboard</a>
+<a href="timetable.html" class="nav-item"><span>▣</span>Timetable</a>
+<a href="calendar.html" class="nav-item active"><span>📅</span>School Calendar</a>
+<a href="assignments.html" class="nav-item"><span>✓</span>Assignments</a>
+<a href="grades.html" class="nav-item"><span>◈</span>Grades</a>
+<a href="attendance.html" class="nav-item"><span>◷</span>Attendance</a>
+<a href="conduct.html" class="nav-item"><span>⚠</span>Conduct</a>
+<a href="announcements.html" class="nav-item"><span>▤</span>Announcements</a>
+<a href="profile.html" class="nav-item"><span>⚙</span>Profile</a>
+</nav>
+<div class="sidebar-bottom"><a href="#" class="logout" id="logoutButton"><span>↪</span> Logout</a></div>
+</aside>
+<main class="calendar-page"><header class="calendar-page-header"><div><h1>School Calendar</h1><p>Keep up with important dates and activities at your school.</p></div>
+<div class="calendar-header-actions"></div></header>
+<div id="calendarMessage" class="calendar-message" role="status" hidden></div><div id="schoolCalendarApp"><div class="calendar-layout">
+<section class="calendar-panel"><div class="calendar-panel-heading"><h2>Event calendar</h2><div class="calendar-month-controls"><button type="button" id="previousMonth" aria-label="Previous month">‹</button><span id="calendarMonthLabel">Loading…</span><button type="button" id="nextMonth" aria-label="Next month">›</button><button type="button" id="todayMonth">Today</button></div></div>
+<div id="calendarDays" class="calendar-days"></div><div class="calendar-section"><h3 id="selectedDateLabel">Selected day</h3><div id="selectedDateEvents" class="calendar-event-list"><p class="calendar-empty">Loading events…</p></div></div></section>
+<aside class="calendar-panel"><div class="calendar-panel-heading"><h2>Upcoming events</h2></div><div id="upcomingEvents" class="calendar-event-list"><p class="calendar-empty">Loading events…</p></div></aside>
+</div></div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/main.js"></script>
+<script src="js/calendar-page.js"></script>
+</body>
+</html>
