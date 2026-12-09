@@ -14,6 +14,20 @@ const supabaseClient =
         SUPABASE_KEY
     );
 
+function nexmeshEscapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+function nexmeshInlineString(value) {
+    return nexmeshEscapeHTML(JSON.stringify(String(value ?? "")));
+}
+
 
 
 // ==========================================
@@ -855,7 +869,7 @@ async function loadStudentDashboard() {
 
                     lessonElement.innerHTML = `
                         <div class="lesson-time">
-                            ${startTime}
+                            ${nexmeshEscapeHTML(startTime)}
                         </div>
 
                         <div class="lesson-line"></div>
@@ -863,11 +877,11 @@ async function loadStudentDashboard() {
                         <div class="lesson-info">
 
                             <strong>
-                                ${subjectName}
+                                ${nexmeshEscapeHTML(subjectName)}
                             </strong>
 
                             <span>
-                                ${room} • ${teacher}
+                                ${nexmeshEscapeHTML(room)} • ${nexmeshEscapeHTML(teacher)}
                             </span>
 
                         </div>
@@ -1115,17 +1129,17 @@ const {
 
                         assignmentElement.innerHTML = `
                             <div class="assignment-icon">
-                                ${iconLetter}
+                                ${nexmeshEscapeHTML(iconLetter)}
                             </div>
 
                             <div class="assignment-info">
 
                                 <strong>
-                                    ${assignment.title}
+                                    ${nexmeshEscapeHTML(assignment.title)}
                                 </strong>
 
                                 <span>
-                                    ${subjectName}
+                                    ${nexmeshEscapeHTML(subjectName)}
                                 </span>
 
                             </div>
@@ -1355,11 +1369,11 @@ const {
                             <div>
 
                                 <strong>
-                                    ${announcement.title}
+                                    ${nexmeshEscapeHTML(announcement.title)}
                                 </strong>
 
                                 <p>
-                                    ${announcement.message}
+                                    ${nexmeshEscapeHTML(announcement.message)}
                                 </p>
 
                                 <small>
@@ -2619,7 +2633,7 @@ function getGradeClass(percentage) {
                         <div class="grade-subject">
 
                             <strong>
-                                ${subjectName}
+                                ${nexmeshEscapeHTML(subjectName)}
                             </strong>
 
                             <span>
@@ -3513,7 +3527,7 @@ async function loadFullTimetable() {
                         <div class="grid-lesson-time">
 
                             <strong>
-                                ${startTime}
+                                ${nexmeshEscapeHTML(startTime)}
                             </strong>
 
                             <span>
@@ -3526,7 +3540,7 @@ async function loadFullTimetable() {
                         <div class="grid-lesson-info">
 
                             <strong>
-                                ${subjectName}
+                                ${nexmeshEscapeHTML(subjectName)}
                             </strong>
 
                             ${
@@ -4142,11 +4156,11 @@ async function loadAssignmentsPage() {
                         <div>
 
                             <h3>
-                                ${assignment.title}
+                                ${nexmeshEscapeHTML(assignment.title)}
                             </h3>
 
                             <span>
-                                ${subjectName}
+                                ${nexmeshEscapeHTML(subjectName)}
 
                                 ${
                                     subjectCode
@@ -4922,11 +4936,11 @@ async function loadAnnouncementsPage() {
         announcementElement.innerHTML = `
 
             <h3>
-                ${announcement.title}
+                ${nexmeshEscapeHTML(announcement.title)}
             </h3>
 
             <p>
-                ${announcement.message}
+                ${nexmeshEscapeHTML(announcement.message)}
             </p>
 
             <div class="announcement-meta">
@@ -4936,7 +4950,7 @@ async function loadAnnouncementsPage() {
                 </span>
 
                 <span class="announcement-target">
-                    🎯 ${targetClass}
+                    🎯 ${nexmeshEscapeHTML(targetClass)}
                 </span>
 
                 <span>
@@ -5106,25 +5120,25 @@ async function loadAdminStudents() {
                 <div class="student-admin-details">
 
                     <h3>
-                        ${student.full_name || "Unnamed Student"}
+                        ${nexmeshEscapeHTML(student.full_name || "Unnamed Student")}
                     </h3>
 
                     <div class="student-meta">
 
                         <span>
                             <strong>Admission:</strong>
-                            ${student.admission_number || "—"}
+                            ${nexmeshEscapeHTML(student.admission_number || "—")}
                         </span>
 
                         <span>
                             <strong>Class:</strong>
-                            ${student.class_name || "—"}
+                            ${nexmeshEscapeHTML(student.class_name || "—")}
                         </span>
 
                     </div>
 
                     <p>
-                        ${student.email || "No email available"}
+                        ${nexmeshEscapeHTML(student.email || "No email available")}
                     </p>
 
                     <p>
@@ -5149,8 +5163,8 @@ async function loadAdminStudents() {
                     type="button"
                     onclick="openSubjectAssignment('student', {
                         id: '${student.id}',
-                        name: '${student.full_name}',
-                        admission_number: '${student.admission_number}'
+                        name: ${nexmeshInlineString(student.full_name)}, 
+                        admission_number: ${nexmeshInlineString(student.admission_number)}
                     })">
                     Assign Subjects
                 </button>
@@ -5340,17 +5354,17 @@ async function loadAdminTeachers() {
                     <div class="student-admin-details">
 
                         <h3>
-                            ${teacher.full_name || "Unnamed Teacher"}
+                            ${nexmeshEscapeHTML(teacher.full_name || "Unnamed Teacher")}
                         </h3>
 
                         <p>
                             <strong>Email:</strong>
-                            ${teacher.email || "—"}
+                            ${nexmeshEscapeHTML(teacher.email || "—")}
                         </p>
 
                         <p>
                             <strong>Phone:</strong>
-                            ${teacher.phone || "—"}
+                            ${nexmeshEscapeHTML(teacher.phone || "—")}
                         </p>
 
                         <p>
@@ -5383,8 +5397,8 @@ async function loadAdminTeachers() {
                         type="button"
                         onclick="openSubjectAssignment('teacher', {
                             id: '${teacher.id}',
-                            name: '${teacher.full_name || ""}',
-                            email: '${teacher.email || ""}'
+                            name: ${nexmeshInlineString(teacher.full_name || "")}, 
+                            email: ${nexmeshInlineString(teacher.email || "")}
                         })">
                         Assign Subjects
                     </button>
@@ -7170,11 +7184,11 @@ async function loadAdminAnnouncements() {
             announcementElement.innerHTML = `
 
     <h3>
-        ${announcement.title}
+        ${nexmeshEscapeHTML(announcement.title)}
     </h3>
 
     <p>
-        ${announcement.message}
+        ${nexmeshEscapeHTML(announcement.message)}
     </p>
 
     <div class="announcement-meta">
@@ -7184,7 +7198,7 @@ async function loadAdminAnnouncements() {
         </span>
 
         <span class="announcement-target">
-            🎯 ${targetClass}
+            🎯 ${nexmeshEscapeHTML(targetClass)}
         </span>
 
         <span>
@@ -7847,17 +7861,17 @@ async function loadAdminAttendance() {
                     <div class="admin-attendance-student-info">
 
                         <h3>
-                            ${student.full_name || "Unnamed Student"}
+                            ${nexmeshEscapeHTML(student.full_name || "Unnamed Student")}
                         </h3>
 
                         <p>
                             Admission:
-                            ${student.admission_number || "—"}
+                            ${nexmeshEscapeHTML(student.admission_number || "—")}
                         </p>
 
                         <span>
                             Class:
-                            ${student.class_name || "—"}
+                            ${nexmeshEscapeHTML(student.class_name || "—")}
                         </span>
 
                     </div>
@@ -9430,7 +9444,7 @@ async function loadTeacherDashboard() {
                         return `
                             ${lesson.start_time} -
                             ${lesson.end_time}
-                            ${subjectName}
+                            ${nexmeshEscapeHTML(subjectName)}
                             (${lesson.class_name})
                             ${lesson.room ? "• " + lesson.room : ""}
                         `;
@@ -9575,7 +9589,7 @@ if (subjectIdsForStudents.length === 0) {
                             .slice(0, 3)
                             .map(
                                 assignment =>
-                                    `${assignment.title}
+                                    `${nexmeshEscapeHTML(assignment.title)}
                                     — Due ${assignment.due_date}`
                             )
                             .join("<br>");
@@ -11295,7 +11309,7 @@ async function loadTeacherStudentConduct(
                         <div>
 
                             <h4>
-                                ${record.title || "Untitled record"}
+                                ${nexmeshEscapeHTML(record.title || "Untitled record")}
                             </h4>
 
                             <span
@@ -11317,7 +11331,7 @@ async function loadTeacherStudentConduct(
                         record.description
                             ? `
                                 <p class="teacher-conduct-record-description">
-                                    ${record.description}
+                                    ${nexmeshEscapeHTML(record.description)}
                                 </p>
                             `
                             : ""
@@ -12329,7 +12343,7 @@ async function loadTeacherAssignments() {
                             </span>
 
                             <h3>
-                                ${assignment.title}
+                                ${nexmeshEscapeHTML(assignment.title)}
                             </h3>
 
                         </div>
@@ -13063,7 +13077,7 @@ async function loadTeacherAnnouncements() {
             </span>
 
             <h3>
-                ${announcement.title}
+                ${nexmeshEscapeHTML(announcement.title)}
             </h3>
 
         </div>
@@ -13087,7 +13101,7 @@ async function loadTeacherAnnouncements() {
 
 
     <p class="teacher-announcement-message">
-        ${announcement.message}
+        ${nexmeshEscapeHTML(announcement.message)}
     </p>
 
 
