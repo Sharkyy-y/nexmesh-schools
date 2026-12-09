@@ -17682,24 +17682,40 @@ const addParentAction = (
                 try {
                     const { data, error } = await supabaseClient
                         .from("grades")
-                        .select(`
-                            id,
-                            assessment,
-                            score,
-                            max_score,
-                            comments,
-                            created_at,
-                            subjects (
-                                name,
-                                code
-                            )
-                        `)
+                        .select("id, subject_id, assessment, score, max_score, comments, created_at")
                         .eq("student_id", student.id)
                         .order("created_at", { ascending: false });
 
                     if (error) throw error;
 
                     const gradeList = data || [];
+
+                    // Load subject names separately to avoid ambiguous composite
+                    // foreign-key relationships in the school-isolated schema.
+                    const gradeSubjectIds = [...new Set(
+                        gradeList.map(grade => grade.subject_id).filter(Boolean)
+                    )];
+
+                    let gradeSubjectsById = {};
+                    if (gradeSubjectIds.length) {
+                        const { data: gradeSubjects, error: gradeSubjectsError } =
+                            await supabaseClient
+                                .from("subjects")
+                                .select("id, name, code")
+                                .in("id", gradeSubjectIds);
+
+                        if (gradeSubjectsError) {
+                            console.warn("Parent grade subject names unavailable:", gradeSubjectsError);
+                        } else {
+                            gradeSubjectsById = Object.fromEntries(
+                                (gradeSubjects || []).map(subject => [subject.id, subject])
+                            );
+                        }
+                    }
+
+                    gradeList.forEach(grade => {
+                        grade.subjects = gradeSubjectsById[grade.subject_id] || null;
+                    });
 
                     // Add latest academic result to Parent Action Centre
 if (gradeList.length > 0) {
@@ -18478,16 +18494,7 @@ if (container) {
 
                     const { data, error } = await supabaseClient
                         .from("assignments")
-                        .select(`
-                            id,
-                            title,
-                            description,
-                            due_date,
-                            subjects (
-                                name,
-                                code
-                            )
-                        `)
+                        .select("id, subject_id, title, description, due_date")
                         .eq("class_name", student.class_name)
                         .gte("due_date", today)
                         .order("due_date", { ascending: true });
@@ -18495,6 +18502,35 @@ if (container) {
                     if (error) throw error;
 
                     const assignments = data || [];
+
+                    // Resolve subjects separately; embedded subjects are ambiguous
+                    // because this database has both single-column and composite
+                    // school-aware foreign keys.
+                    const assignmentSubjectIds = [...new Set(
+                        assignments.map(assignment => assignment.subject_id).filter(Boolean)
+                    )];
+
+                    let assignmentSubjectsById = {};
+                    if (assignmentSubjectIds.length) {
+                        const { data: assignmentSubjects, error: assignmentSubjectsError } =
+                            await supabaseClient
+                                .from("subjects")
+                                .select("id, name, code")
+                                .in("id", assignmentSubjectIds);
+
+                        if (assignmentSubjectsError) {
+                            console.warn("Parent assignment subject names unavailable:", assignmentSubjectsError);
+                        } else {
+                            assignmentSubjectsById = Object.fromEntries(
+                                (assignmentSubjects || []).map(subject => [subject.id, subject])
+                            );
+                        }
+                    }
+
+                    assignments.forEach(assignment => {
+                        assignment.subjects =
+                            assignmentSubjectsById[assignment.subject_id] || null;
+                    });
 
                     // Add upcoming assignment alerts to Parent Action Centre
 assignments.forEach(assignment => {
