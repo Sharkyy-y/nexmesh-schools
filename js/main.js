@@ -3189,7 +3189,7 @@ console.log("ATTENDANCE SUMMARY:", {
                 <div class="attendance-status">
 
                     <span
-                        class="attendance-badge ${record.status}"
+                        class="attendance-badge ${nexmeshEscapeHTML(record.status)}"
                     >
                         ${statusText}
                     </span>
@@ -4946,7 +4946,7 @@ async function loadAnnouncementsPage() {
             <div class="announcement-meta">
 
                 <span class="announcement-target">
-                    ${targetRole}
+                    ${nexmeshEscapeHTML(targetRole)}
                 </span>
 
                 <span class="announcement-target">
@@ -7194,7 +7194,7 @@ async function loadAdminAnnouncements() {
     <div class="announcement-meta">
 
         <span class="announcement-target">
-            ${targetRole}
+            ${nexmeshEscapeHTML(targetRole)}
         </span>
 
         <span class="announcement-target">
@@ -10365,8 +10365,8 @@ if (percentage >= 80) {
                <div class="teacher-grade-header">
 
     <div>
-        <h3>${studentName}</h3>
-        <p>${admissionNumber}</p>
+        <h3>${nexmeshEscapeHTML(studentName)}</h3>
+        <p>${nexmeshEscapeHTML(admissionNumber)}</p>
     </div>
 
     <div class="teacher-grade-score-summary">
@@ -10417,7 +10417,7 @@ if (percentage >= 80) {
                         <input
                             type="text"
                             class="teacher-grade-assessment"
-                            value="${grade.assessment || ""}"
+                            value="${nexmeshEscapeHTML(grade.assessment || "")}"
                         >
 
                     </div>
@@ -10469,7 +10469,7 @@ if (percentage >= 80) {
                         class="teacher-grade-comments"
                         rows="3"
                         placeholder="Add a comment about this student's performance..."
-                    >${grade.comments || ""}</textarea>
+                    >${nexmeshEscapeHTML(grade.comments || "")}</textarea>
 
                 </div>
 
@@ -11025,13 +11025,13 @@ function renderTeacherConductStudents(
         card.innerHTML = `
 
             <h3>
-                ${student.full_name}
+                ${nexmeshEscapeHTML(student.full_name)}
             </h3>
 
             <p>
-                ${student.admission_number || "No admission number"}
+                ${nexmeshEscapeHTML(student.admission_number || "No admission number")}
                 •
-                ${student.class_name || "No class"}
+                ${nexmeshEscapeHTML(student.class_name || "No class")}
             </p>
 
         `;
@@ -11126,7 +11126,7 @@ async function loadTeacherStudentConduct(
 
 
     studentDetails.textContent =
-        `${student.admission_number || "No admission number"} • ${student.class_name || "No class"}`;
+        `${nexmeshEscapeHTML(student.admission_number || "No admission number")} • ${nexmeshEscapeHTML(student.class_name || "No class")}`;
 
 
     recordsContainer.innerHTML = `
@@ -12355,7 +12355,7 @@ async function loadTeacherAssignments() {
 
                         <p>
                             <strong>Class:</strong>
-                            ${assignment.class_name}
+                            ${nexmeshEscapeHTML(assignment.class_name)}
                         </p>
 
                         <p>
@@ -12370,7 +12370,7 @@ async function loadTeacherAssignments() {
                         assignment.description
                             ? `
                                 <p class="teacher-assignment-description">
-                                    ${assignment.description}
+                                    ${nexmeshEscapeHTML(assignment.description)}
                                 </p>
                             `
                             : ""
@@ -13073,7 +13073,7 @@ async function loadTeacherAnnouncements() {
         <div>
 
             <span class="teacher-announcement-target">
-                ${targetText}
+                ${nexmeshEscapeHTML(targetText)}
             </span>
 
             <h3>
@@ -13089,7 +13089,7 @@ async function loadTeacherAnnouncements() {
 
         <p>
             <strong>Class:</strong>
-            ${announcement.target_class}
+            ${nexmeshEscapeHTML(announcement.target_class)}
         </p>
 
         <p>
@@ -17618,7 +17618,7 @@ async function initialiseParentDashboard() {
 
                 option.value = student.id;
                 option.textContent =
-                    `${student.full_name} (${student.admission_number})`;
+                    `${nexmeshEscapeHTML(student.full_name)} (${student.admission_number})`;
 
                 childSelect.appendChild(option);
             });
@@ -20114,7 +20114,7 @@ async function loadFeeAuditLogs() {
         tableBody.innerHTML = `
             <tr>
                 <td colspan="6">
-                    Unable to load audit records: ${error.message}
+                    Unable to load audit records: ${nexmeshEscapeHTML(error.message)}
                 </td>
             </tr>
         `;
@@ -20240,7 +20240,7 @@ function renderFeeAuditLogs() {
         `;
 
         row.cells[1].textContent =
-            `${studentName} (${admission})`;
+            `${nexmeshEscapeHTML(studentName)} (${admission})`;
 
         row.cells[4].textContent = adminName;
 
@@ -22505,7 +22505,7 @@ if (outstanding > 0) {
         }
 
         const confirmed = confirm(
-            `Send a fee reminder for ${student.full_name}?\n\n` +
+            `Send a fee reminder for ${nexmeshEscapeHTML(student.full_name)}?\n\n` +
             `Outstanding balance: KSh ${outstanding.toLocaleString("en-KE")}`
         );
 
@@ -22545,7 +22545,7 @@ const reminders = parentLinks.map(link => ({
     statement_id: statement.id,
     title: "Fee Payment Reminder",
     message:
-        `A fee balance remains outstanding for ${student.full_name} ` +
+        `A fee balance remains outstanding for ${nexmeshEscapeHTML(student.full_name)} ` +
         `(${statement.academic_year} — ${statement.term}).`,
     amount: outstanding,
     status: "active"
