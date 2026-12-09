@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0>
+    <title>Admin Portal | Nexmesh Skools</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+    <link rel="stylesheet" href="css/mobile-dashboard.css">
+    <link rel="stylesheet" href="css/calendar.css">
+    <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body class="admin-portal" data-calendar-role="admin">
+<div class="dashboard-layout">
+<aside class="sidebar">
+<div class="sidebar-logo"><div class="logo-icon">N</div><span>Admin Portal</span></div>
+<nav class="sidebar-nav">
+<a href="admin-dashboard.html" class="nav-item"><span>🏠</span>Dashboard</a>
+<a href="admin-students.html" class="nav-item"><span>👥</span>Students</a>
+<a href="admin-credentials.html" class="nav-item"><span>🔐</span>Login Credentials</a>
+<a href="admin-parents.html" class="nav-item"><span>👨‍👩‍👧</span>Parents Management</a>
+<a href="admin-teachers.html" class="nav-item"><span>👨‍🏫</span>Teachers</a>
+<a href="admin-timetable.html" class="nav-item"><span>🗓️</span>Timetable</a>
+<a href="admin-calendar.html" class="nav-item active"><span>📅</span>School Calendar</a>
+<a href="admin-grades.html" class="nav-item"><span>📊</span>Grades</a>
+<a href="admin-fees.html" class="nav-item"><span>💰</span>Fee Management</a>
+<a href="admin-attendance.html" class="nav-item"><span>✅</span>Attendance</a>
+<a href="admin-conduct.html" class="nav-item"><span>⚠️</span>Conduct</a>
+<a href="admin-announcements.html" class="nav-item"><span>📢</span>Announcements</a>
+</nav>
+<div class="sidebar-logout"><button id="logoutButton" class="logout-button">🚪 Logout</button></div>
+</aside>
+<main class="calendar-page"><header class="calendar-page-header"><div><h1>School Calendar</h1><p>Create and manage events shared across your school.</p></div>
+<div class="calendar-header-actions"><button type="button" id="addCalendarEvent" class="calendar-button calendar-button-primary" hidden>＋ Add event</button></div></header>
+<div id="calendarMessage" class="calendar-message" role="status" hidden></div><div id="schoolCalendarApp"><div class="calendar-layout">
+<section class="calendar-panel"><div class="calendar-panel-heading"><h2>Event calendar</h2><div class="calendar-month-controls"><button type="button" id="previousMonth" aria-label="Previous month">‹</button><span id="calendarMonthLabel">Loading…</span><button type="button" id="nextMonth" aria-label="Next month">›</button><button type="button" id="todayMonth">Today</button></div></div>
+<div id="calendarDays" class="calendar-days"></div><div class="calendar-section"><h3 id="selectedDateLabel">Selected day</h3><div id="selectedDateEvents" class="calendar-event-list"><p class="calendar-empty">Loading events…</p></div></div></section>
+<aside class="calendar-panel"><div class="calendar-panel-heading"><h2>Upcoming events</h2></div><div id="upcomingEvents" class="calendar-event-list"><p class="calendar-empty">Loading events…</p></div></aside>
+</div></div></main>
+<div id="calendarEditor" class="calendar-editor-backdrop" hidden><section class="calendar-editor" role="dialog" aria-modal="true" aria-labelledby="calendarEditorTitle"><div class="calendar-editor-header"><h2 id="calendarEditorTitle">Add school event</h2><button type="button" id="closeCalendarEditor" class="calendar-editor-close" aria-label="Close">×</button></div><form id="calendarEventForm"><div class="calendar-form-grid"><div class="calendar-form-field full"><label for="eventTitle">Event title *</label><input id="eventTitle" maxlength="160" required></div><div class="calendar-form-field"><label for="eventDate">Date *</label><input id="eventDate" type="date" required></div><div class="calendar-form-field"><label for="eventCategory">Category</label><select id="eventCategory"><option>General</option><option>Academic</option><option>Examination</option><option>Sports</option><option>Meeting</option><option>Holiday</option><option>Event</option></select></div><div class="calendar-form-field"><label for="eventStartTime">Start time</label><input id="eventStartTime" type="time"></div><div class="calendar-form-field"><label for="eventEndTime">End time</label><input id="eventEndTime" type="time"></div><div class="calendar-form-field full"><label for="eventLocation">Location</label><input id="eventLocation" maxlength="180" placeholder="e.g. School hall"></div><div class="calendar-form-field full"><label for="eventDescription">Description</label><textarea id="eventDescription" maxlength="2000" placeholder="Add any useful details…"></textarea></div></div><div class="calendar-form-actions"><button type="button" id="cancelCalendarEvent" class="calendar-button calendar-button-light">Cancel</button><button type="submit" id="saveCalendarEvent" class="calendar-button calendar-button-primary">Create event</button></div></form></section></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/main.js"></script>
+<script src="js/calendar-page.js"></script>
+</body>
+</html>
