@@ -1177,3 +1177,58 @@
     }
 
 }
+
+
+/* =========================================
+   OVERRIDE LEGACY 65PX MOBILE SIDEBAR OFFSETS
+========================================= */
+
+@media (max-width: 750px) {
+
+    /* Login Credentials: remove the legacy icon-only sidebar offset. */
+    body:has(#credentialsContainer) .sidebar {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 auto !important;
+    }
+
+    .dashboard-layout > .credentials-page {
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+        padding: 16px !important;
+        box-sizing: border-box !important;
+    }
+
+    /* Fee Management: use the full-width page below the horizontal nav. */
+    body:has(#feeStudentsContainer) .dashboard-layout > .admin-dashboard-page {
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    /* Parents Management: remove the old 65px left content gutter. */
+    .dashboard-layout > .parents-page {
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    /* Parent Profile: keep the profile view full-width on phones. */
+    body.parent-portal:has(#parentViewProfile.active) .parent-main-content,
+    body.parent-portal:has(#parentViewProfile.active)
+    .dashboard-layout > main.parent-main-content {
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+        box-sizing: border-box !important;
+        padding: 18px 14px !important;
+    }
+
+}
