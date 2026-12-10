@@ -48,6 +48,48 @@ function nexmeshNormalizeClassName(value) {
         .replace(/\s+/g, "");
 }
 
+async function nexmeshGetSchoolTimeContext(schoolId) {
+    let timeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+    if (schoolId) {
+        const { data: school, error } = await supabaseClient
+            .from("schools")
+            .select("timezone, locale, currency_code")
+            .eq("id", schoolId)
+            .maybeSingle();
+
+        if (error) {
+            console.warn("School time settings unavailable:", error);
+        } else if (school?.timezone) {
+            timeZone = school.timezone;
+        }
+    }
+
+    try {
+        new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
+    } catch (_) {
+        timeZone =
+            Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    }
+
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(now);
+
+    const value = type =>
+        parts.find(part => part.type === type)?.value || "";
+
+    return {
+        timeZone,
+        today: value("year") + "-" + value("month") + "-" + value("day")
+    };
+}
+
 function nexmeshAnnouncementVisibleToStudent(announcement, student) {
     const targetRole = String(announcement?.target_role ?? "all")
         .trim()
@@ -2621,14 +2663,11 @@ async function loadStudentGrades() {
         .from("grades")
         .select(`
             id,
+            subject_id,
             assessment,
             score,
             max_score,
-            created_at,
-            subjects (
-                name,
-                code
-            )
+            created_at
         `)
         .eq("student_id", student.id)
         .order("created_at", {
@@ -2658,13 +2697,41 @@ async function loadStudentGrades() {
         console.error(gradesError);
 
         if (gradesContainer) {
-
-            gradesContainer.innerHTML =
-                "<p>Unable to load grades.</p>";
+            gradesContainer.textContent = "Unable to load grades.";
         }
 
         return;
     }
+
+    // Resolve subject names separately; embedded relationship is ambiguous
+    // because this schema has both single-column and composite school FKs.
+    const gradeSubjectIds = [...new Set(
+        (grades || []).map(grade => grade.subject_id).filter(Boolean)
+    )];
+
+    let gradeSubjectsById = new Map();
+
+    if (gradeSubjectIds.length) {
+        const {
+            data: gradeSubjects,
+            error: gradeSubjectsError
+        } = await supabaseClient
+            .from("subjects")
+            .select("id, name, code")
+            .in("id", gradeSubjectIds);
+
+        if (gradeSubjectsError) {
+            console.warn("Student grade subject names unavailable:", gradeSubjectsError);
+        } else {
+            gradeSubjectsById = new Map(
+                (gradeSubjects || []).map(subject => [subject.id, subject])
+            );
+        }
+    }
+
+    (grades || []).forEach(grade => {
+        grade.subjects = gradeSubjectsById.get(grade.subject_id) || null;
+    });
 
 
     // ======================================
@@ -3702,15 +3769,12 @@ async function loadFullTimetable() {
         .select(`
             id,
             class_name,
+            subject_id,
             teacher_name,
             room,
             day_of_week,
             start_time,
-            end_time,
-            subjects (
-                name,
-                code
-            )
+            end_time
         `)
         .eq(
             "class_name",
@@ -3749,15 +3813,41 @@ async function loadFullTimetable() {
     // ERROR
     if (timetableError) {
 
-        console.error(
-            timetableError
-        );
+        console.error(timetableError);
 
-        timetableContainer.innerHTML =
-            "<p>Unable to load timetable.</p>";
+        timetableContainer.textContent =
+            "Unable to load timetable.";
 
         return;
     }
+
+    const timetableSubjectIds = [...new Set(
+        (timetable || []).map(lesson => lesson.subject_id).filter(Boolean)
+    )];
+
+    let timetableSubjectsById = new Map();
+
+    if (timetableSubjectIds.length) {
+        const {
+            data: timetableSubjects,
+            error: timetableSubjectsError
+        } = await supabaseClient
+            .from("subjects")
+            .select("id, name, code")
+            .in("id", timetableSubjectIds);
+
+        if (timetableSubjectsError) {
+            console.warn("Student timetable subject names unavailable:", timetableSubjectsError);
+        } else {
+            timetableSubjectsById = new Map(
+                (timetableSubjects || []).map(subject => [subject.id, subject])
+            );
+        }
+    }
+
+    (timetable || []).forEach(lesson => {
+        lesson.subjects = timetableSubjectsById.get(lesson.subject_id) || null;
+    });
 
 
     // NO DATA
@@ -4117,13 +4207,10 @@ async function loadAssignmentsPage() {
             .from("assignments")
             .select(`
                 id,
+                subject_id,
                 title,
                 description,
-                due_date,
-                subjects (
-                    name,
-                    code
-                )
+                due_date
             `)
             .eq(
                 "class_name",
@@ -4166,15 +4253,42 @@ async function loadAssignmentsPage() {
 
     if (assignmentsError) {
 
-        console.error(
-            assignmentsError
-        );
+        console.error(assignmentsError);
 
-        container.innerHTML =
-            "<p>Unable to load assignments.</p>";
+        container.textContent =
+            "Unable to load assignments.";
 
         return;
     }
+
+    const assignmentSubjectIds = [...new Set(
+        (assignments || []).map(assignment => assignment.subject_id).filter(Boolean)
+    )];
+
+    let assignmentSubjectsById = new Map();
+
+    if (assignmentSubjectIds.length) {
+        const {
+            data: assignmentSubjects,
+            error: assignmentSubjectsError
+        } = await supabaseClient
+            .from("subjects")
+            .select("id, name, code")
+            .in("id", assignmentSubjectIds);
+
+        if (assignmentSubjectsError) {
+            console.warn("Student assignment subject names unavailable:", assignmentSubjectsError);
+        } else {
+            assignmentSubjectsById = new Map(
+                (assignmentSubjects || []).map(subject => [subject.id, subject])
+            );
+        }
+    }
+
+    (assignments || []).forEach(assignment => {
+        assignment.subjects =
+            assignmentSubjectsById.get(assignment.subject_id) || null;
+    });
 
 
     // ------------------------------------------
@@ -4227,15 +4341,8 @@ async function loadAssignmentsPage() {
     // TODAY
     // ------------------------------------------
 
-    const today =
-        new Date();
-
-    today.setHours(
-        0,
-        0,
-        0,
-        0
-    );
+    const schoolTime = await nexmeshGetSchoolTimeContext(student.school_id);
+    const today = new Date(schoolTime.today + "T12:00:00");
 
 
     // ------------------------------------------
