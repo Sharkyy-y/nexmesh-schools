@@ -1,0 +1,452 @@
+
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const allowedOrigins = [
+    "https://sharkyy-y.github.io",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500"
+];
+
+function cors(origin: string | null) {
+    const allowedOrigin =
+        origin && allowedOrigins.includes(origin)
+            ? origin
+            : "https://sharkyy-y.github.io";
+
+    return {
+        "Access-Control-Allow-Origin": allowedOrigin,
+        "Access-Control-Allow-Headers":
+            "authorization, x-client-info, apikey, content-type",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Vary": "Origin"
+    };
+}
+
+function jsonResponse(
+    data: unknown,
+    status = 200,
+    origin: string | null = null
+) {
+    return Response.json(data, {
+        status,
+        headers: {
+            ...cors(origin),
+            "Cache-Control": "no-store"
+        }
+    });
+}
+
+function generatePassword(): string {
+    const letters =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const digits = "0123456789";
+
+    function randomChar(characters: string): string {
+        const array = new Uint32Array(1);
+
+        const limit =
+            Math.floor(4294967296 / characters.length) *
+            characters.length;
+
+        let value: number;
+
+        do {
+            crypto.getRandomValues(array);
+            value = array[0];
+        } while (value >= limit);
+
+        return characters[value % characters.length];
+    }
+
+    let password = "";
+
+    for (let i = 0; i < 3; i++) {
+        password += randomChar(letters);
+    }
+
+    for (let i = 0; i < 5; i++) {
+        password += randomChar(digits);
+    }
+
+    return password + "!";
+}
+
+function base64ToBytes(value: string) {
+    return Uint8Array.from(
+        atob(value),
+        character => character.charCodeAt(0)
+    );
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+    return btoa(
+        Array.from(bytes)
+            .map(byte => String.fromCharCode(byte))
+            .join("")
+    );
+}
+
+async function encryptPassword(
+    password: string,
+    accountId: string,
+    accountType: string
+) {
+    const secret = Deno.env.get("PASSWORD_VAULT_KEY");
+
+    if (!secret) {
+        throw new Error("Password vault key is missing.");
+    }
+
+    const rawKey = base64ToBytes(secret);
+
+    if (rawKey.length !== 32) {
+        throw new Error("Invalid password vault key.");
+    }
+
+    const key = await crypto.subtle.importKey(
+        "raw",
+        rawKey,
+        "AES-GCM",
+        false,
+        ["encrypt"]
+    );
+
+    const iv = crypto.getRandomValues(
+        new Uint8Array(12)
+    );
+
+    const additionalData = new TextEncoder().encode(
+        `${accountType}:${accountId}`
+    );
+
+    const encrypted = await crypto.subtle.encrypt(
+        {
+            name: "AES-GCM",
+            iv,
+            additionalData
+        },
+        key,
+        new TextEncoder().encode(password)
+    );
+
+    return {
+        encrypted_password: bytesToBase64(
+            new Uint8Array(encrypted)
+        ),
+        encryption_iv: bytesToBase64(iv)
+    };
+}
+
+Deno.serve(async (req) => {
+    const origin = req.headers.get("Origin");
+
+    if (
+        origin &&
+        !allowedOrigins.includes(origin)
+    ) {
+        return jsonResponse(
+            {
+                success: false,
+                error: "Origin not allowed."
+            },
+            403,
+            origin
+        );
+    }
+
+    if (req.method === "OPTIONS") {
+        return new Response("ok", {
+            headers: cors(origin)
+        });
+    }
+
+    if (req.method !== "POST") {
+        return jsonResponse({
+            success: false,
+            error: "Method not allowed."
+        }, 405, origin);
+    }
+
+    try {
+        // VERIFY SERVER CONFIGURATION
+
+        const supabaseUrl =
+            Deno.env.get("SUPABASE_URL");
+
+        const serviceRoleKey =
+            Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+        if (!supabaseUrl || !serviceRoleKey) {
+            return jsonResponse({
+                success: false,
+                error: "Server configuration is missing."
+            }, 500, origin);
+        }
+
+        if (!Deno.env.get("PASSWORD_VAULT_KEY")) {
+            return jsonResponse({
+                success: false,
+                error: "Password vault configuration is missing."
+            }, 500, origin);
+        }
+
+        const supabase = createClient(
+            supabaseUrl,
+            serviceRoleKey
+        );
+
+        // AUTHENTICATE ADMINISTRATOR
+
+        const authHeader =
+            req.headers.get("Authorization");
+
+        if (!authHeader?.startsWith("Bearer ")) {
+            return jsonResponse({
+                success: false,
+                error: "Missing authorization."
+            }, 401, origin);
+        }
+
+        const token = authHeader.substring(7);
+
+        const {
+            data: { user },
+            error: userError
+        } = await supabase.auth.getUser(token);
+
+        if (userError || !user) {
+            return jsonResponse({
+                success: false,
+                error: "Invalid authentication."
+            }, 401, origin);
+        }
+
+        // VERIFY ADMIN ROLE AND SCHOOL
+
+        const {
+            data: adminProfile,
+            error: profileError
+        } = await supabase
+            .from("profiles")
+            .select("role, school_id, is_active")
+            .eq("id", user.id)
+            .single();
+
+        if (
+            profileError ||
+            adminProfile?.role !== "admin" ||
+            adminProfile?.is_active !== true
+        ) {
+            return jsonResponse({
+                success: false,
+                error: "Admin access required."
+            }, 403, origin);
+        }
+
+        if (!adminProfile.school_id) {
+            return jsonResponse({
+                success: false,
+                error:
+                    "Administrator is not assigned to a school."
+            }, 403, origin);
+        }
+
+        const schoolId = adminProfile.school_id;
+
+        // VALIDATE TEACHER ID
+
+        const body = await req.json();
+
+        const teacherId = body.teacherId;
+
+        if (
+            typeof teacherId !== "string" ||
+            !teacherId.trim()
+        ) {
+            return jsonResponse({
+                success: false,
+                error: "Teacher ID is required."
+            }, 400, origin);
+        }
+
+        // FIND TEACHER IN ADMIN'S SCHOOL
+
+        const {
+            data: teacher,
+            error: teacherError
+        } = await supabase
+            .from("teachers")
+            .select(
+                "id, full_name, email, school_id"
+            )
+            .eq("id", teacherId.trim())
+            .eq("school_id", schoolId)
+            .maybeSingle();
+
+        if (teacherError || !teacher) {
+            return jsonResponse({
+                success: false,
+                error:
+                    "Teacher could not be found in your school."
+            }, 404, origin);
+        }
+
+        // VERIFY LINKED TEACHER PROFILE
+
+        const {
+            data: teacherProfile,
+            error: teacherProfileError
+        } = await supabase
+            .from("profiles")
+            .select("id, role, school_id")
+            .eq("id", teacher.id)
+            .eq("role", "teacher")
+            .eq("school_id", schoolId)
+            .maybeSingle();
+
+        if (
+            teacherProfileError ||
+            !teacherProfile
+        ) {
+            return jsonResponse({
+                success: false,
+                error:
+                    "Teacher account ownership could not be verified."
+            }, 403, origin);
+        }
+
+        // GENERATE AND ENCRYPT PASSWORD
+
+        const temporaryPassword = generatePassword();
+
+        const encrypted = await encryptPassword(
+            temporaryPassword,
+            teacher.id,
+            "teacher"
+        );
+
+        const resetTime = new Date().toISOString();
+
+        // UPDATE SUPABASE AUTH PASSWORD
+
+        const {
+            data: updatedUser,
+            error: passwordError
+        } = await supabase.auth.admin.updateUserById(
+            teacher.id,
+            {
+                password: temporaryPassword
+            }
+        );
+
+        if (passwordError || !updatedUser?.user) {
+            console.error(
+                "TEACHER PASSWORD RESET ERROR:",
+                passwordError
+            );
+
+            return jsonResponse({
+                success: false,
+                error:
+                    passwordError?.message ||
+                    "Teacher password could not be reset."
+            }, 400, origin);
+        }
+
+        // SAVE ENCRYPTED PASSWORD
+
+        const {
+            error: vaultError
+        } = await supabase
+            .from("admin_password_vault")
+            .upsert(
+                {
+                    account_id: teacher.id,
+                    account_type: "teacher",
+                    school_id: schoolId,
+                    encrypted_password:
+                        encrypted.encrypted_password,
+                    encryption_iv:
+                        encrypted.encryption_iv,
+                    key_version: 1,
+                    updated_at: resetTime
+                },
+                {
+                    onConflict:
+                        "account_id,account_type"
+                }
+            );
+
+        if (vaultError) {
+            console.error(
+                "TEACHER PASSWORD VAULT ERROR:",
+                vaultError
+            );
+
+            return jsonResponse({
+                success: false,
+                error:
+                    "The password changed, but encrypted storage failed. Contact the administrator immediately."
+            }, 500, origin);
+        }
+
+        // SAVE SECURITY METADATA
+
+        const {
+            error: metadataError
+        } = await supabase
+            .from("admin_account_security")
+            .upsert(
+                {
+                    account_id: teacher.id,
+                    account_type: "teacher",
+                    school_id: schoolId,
+                    last_password_reset_at: resetTime,
+                    updated_at: resetTime
+                },
+                {
+                    onConflict:
+                        "account_id,account_type"
+                }
+            );
+
+        if (metadataError) {
+            console.error(
+                "TEACHER RESET DATE ERROR:",
+                metadataError
+            );
+
+            return jsonResponse({
+                success: false,
+                error:
+                    "Password changed and encrypted password saved, but reset date recording failed."
+            }, 500, origin);
+        }
+
+        // SUCCESS
+
+        return jsonResponse({
+            success: true,
+            message:
+                "Teacher password reset successfully.",
+            teacher: {
+                id: teacher.id,
+                full_name: teacher.full_name,
+                email: teacher.email,
+                temporary_password: temporaryPassword
+            }
+        }, 200, origin);
+
+    } catch (error) {
+        console.error(
+            "RESET TEACHER PASSWORD ERROR:",
+            error
+        );
+
+        return jsonResponse({
+            success: false,
+            error: "Unexpected server error."
+        }, 500, origin);
+    }
+});
