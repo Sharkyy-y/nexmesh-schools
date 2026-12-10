@@ -25861,3 +25861,76 @@ if (
 ) {
     loadStudentSchoolBranding();
 }
+
+
+// ==========================================
+// MULTI-SCHOOL BRANDING FOR ADMIN AND TEACHER
+// ==========================================
+
+async function nexmeshLoadPortalSchoolBranding(expectedRole, selector) {
+    const elements = document.querySelectorAll(selector);
+    if (!elements.length) return;
+
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) return;
+
+        const {
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, school_id, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== expectedRole ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            return;
+        }
+
+        const {
+            data: school,
+            error: schoolError
+        } = await supabaseClient
+            .from("schools")
+            .select("school_name")
+            .eq("id", profile.school_id)
+            .maybeSingle();
+
+        if (schoolError || !school?.school_name) return;
+
+        elements.forEach(element => {
+            element.textContent = school.school_name;
+        });
+
+        const title = document.title
+            .replace(/\s\|\sNexmesh Skools$/i, "")
+            .replace(/\s\|\sStudent Management Portal$/i, "")
+            .trim();
+
+        if (title) {
+            document.title = title + " | " + school.school_name;
+        }
+
+    } catch (error) {
+        console.warn("Portal school branding unavailable:", error);
+    }
+}
+
+if (document.body?.classList.contains("admin-portal")) {
+    nexmeshLoadPortalSchoolBranding("admin", ".admin-school-name");
+}
+
+if (document.body?.classList.contains("teacher-portal")) {
+    nexmeshLoadPortalSchoolBranding("teacher", ".teacher-school-name");
+}
