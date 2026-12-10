@@ -63,6 +63,13 @@ function bytesToBase64(value: Uint8Array): string {
     );
 }
 
+function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
+    // Copy bytes into an ArrayBuffer-backed view for strict Web Crypto typings.
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    return buffer;
+}
+
 async function encryptPassword(
     password: string,
     accountId: string,
@@ -78,7 +85,7 @@ async function encryptPassword(
 
     const key = await crypto.subtle.importKey(
         "raw",
-        keyBytes,
+        toCryptoBuffer(keyBytes),
         { name: "AES-GCM" },
         false,
         ["encrypt"]
@@ -95,11 +102,11 @@ async function encryptPassword(
     const encrypted = await crypto.subtle.encrypt(
         {
             name: "AES-GCM",
-            iv,
-            additionalData
+            iv: toCryptoBuffer(iv),
+            additionalData: toCryptoBuffer(additionalData)
         },
         key,
-        new TextEncoder().encode(password)
+        toCryptoBuffer(new TextEncoder().encode(password))
     );
 
     return {
