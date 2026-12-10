@@ -19190,17 +19190,12 @@ Array.from(achievementGroups.values())
 
             const loadAnnouncements = async () => {
                 try {
-                    const classTargets = ["all"];
-
-                    if (student.class_name) {
-                        classTargets.push(student.class_name);
-                    }
-
+                    // Audience and class restrictions are enforced by announcements RLS.
+                    // Do not repeat exact string class matching here: "Year 13B" and "13B"
+                    // are equivalent class labels in some existing school records.
                     const { data, error } = await supabaseClient
                         .from("announcements")
                         .select("id, title, message, target_role, target_class, created_at")
-                        .in("target_role", ["parent", "all"])
-                        .in("target_class", classTargets)
                         .order("created_at", { ascending: false })
                         .limit(10);
 
