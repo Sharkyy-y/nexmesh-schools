@@ -591,6 +591,42 @@ async function loadStudentDashboard() {
 
     console.log("Student:", student);
 
+    // ======================================
+    // SCHOOL CONTEXT
+    // ======================================
+
+    let studentSchool = null;
+
+    if (student.school_id) {
+        const {
+            data: school,
+            error: schoolError
+        } = await supabaseClient
+            .from("schools")
+            .select("school_name, academic_year, timezone, locale")
+            .eq("id", student.school_id)
+            .maybeSingle();
+
+        if (schoolError) {
+            console.error("Student school details error:", schoolError);
+        } else {
+            studentSchool = school;
+        }
+    }
+
+    const schoolName =
+        studentSchool?.school_name || "Nexmesh Skools";
+
+    const schoolNameElement =
+        document.getElementById("studentSchoolName");
+
+    if (schoolNameElement) {
+        schoolNameElement.textContent = schoolName;
+    }
+
+    document.title =
+        "Student Dashboard | " + schoolName;
+
 
     // ======================================
     // STUDENT NAME
@@ -628,12 +664,66 @@ async function loadStudentDashboard() {
                 : "S";
     }
 
+    const studentIdentityMeta =
+        document.getElementById("studentIdentityMeta");
+
+    if (studentIdentityMeta) {
+        const identityParts = [
+            student.class_name || "Class not set",
+            student.admission_number || "No admission number"
+        ];
+        studentIdentityMeta.textContent =
+            identityParts.join(" • ");
+    }
+
 
     // ======================================
     // CURRENT DATE
     // ======================================
 
-    const today = new Date();
+    const now = new Date();
+    const schoolTimeZone =
+        studentSchool?.timezone ||
+        Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    const schoolDateParts =
+        new Intl.DateTimeFormat("en-CA", {
+            timeZone: schoolTimeZone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit"
+        }).formatToParts(now);
+
+    const datePart = type =>
+        schoolDateParts.find(part => part.type === type)?.value || "";
+
+    const todayString =
+        datePart("year") + "-" +
+        datePart("month") + "-" +
+        datePart("day");
+
+    // Use the school's local date for due-date and event comparisons.
+    const today = new Date(todayString + "T12:00:00");
+
+    const schoolHour = Number(
+        new Intl.DateTimeFormat("en-GB", {
+            timeZone: schoolTimeZone,
+            hour: "2-digit",
+            hourCycle: "h23"
+        }).format(now)
+    );
+
+    const greetingElement =
+        document.getElementById("studentGreetingText");
+
+    if (greetingElement) {
+        greetingElement.textContent =
+            schoolHour < 12
+                ? "Good morning,"
+                : schoolHour < 18
+                    ? "Good afternoon,"
+                    : "Good evening,";
+    }
 
 
     const dayNames = [
@@ -648,18 +738,19 @@ async function loadStudentDashboard() {
 
 
     const todayName =
-        dayNames[today.getDay()];
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: schoolTimeZone,
+            weekday: "long"
+        }).format(now);
 
 
     const formattedDate =
-        today.toLocaleDateString(
-            "en-GB",
-            {
-                day: "numeric",
-                month: "long",
-                year: "numeric"
-            }
-        );
+        new Intl.DateTimeFormat("en-GB", {
+            timeZone: schoolTimeZone,
+            day: "numeric",
+            month: "long",
+            year: "numeric"
+        }).format(now);
 
 
     const dashboardDay =
@@ -706,7 +797,7 @@ async function loadStudentDashboard() {
         error: gradesError
     } = await supabaseClient
         .from("grades")
-        .select("score, max_score")
+        .select("score, max_score, subject_id")
         .eq("student_id", student.id);
 
 
@@ -752,6 +843,132 @@ async function loadStudentDashboard() {
 
             academicAverage.textContent =
                 Math.round(average) + "%";
+        }
+    }
+
+    // ======================================
+    // SUBJECTS AND SUBJECT PROGRESS
+    // ======================================
+
+    const subjectContainer =
+        document.getElementById("studentSubjectsContainer");
+
+    const subjectSummary =
+        document.getElementById("studentSubjectsSummary");
+
+    const subjectCountElement =
+        document.getElementById("studentSubjectCount");
+
+    if (subjectContainer) {
+        const {
+            data: enrolments,
+            error: enrolmentError
+        } = await supabaseClient
+            .from("student_subjects")
+            .select("subject_id")
+            .eq("student_id", student.id);
+
+        if (enrolmentError) {
+            console.error("Student subjects error:", enrolmentError);
+            subjectContainer.innerHTML =
+                '<p class="student-dashboard-empty">Your subjects could not be loaded.</p>';
+            if (subjectCountElement) subjectCountElement.textContent = "—";
+        } else {
+            const subjectIds = [...new Set(
+                (enrolments || []).map(row => row.subject_id).filter(Boolean)
+            )];
+
+            if (subjectCountElement) {
+                subjectCountElement.textContent = subjectIds.length;
+            }
+
+            if (subjectSummary) {
+                subjectSummary.textContent =
+                    subjectIds.length === 1
+                        ? "1 enrolled subject"
+                        : subjectIds.length + " enrolled subjects";
+            }
+
+            if (!subjectIds.length) {
+                subjectContainer.innerHTML =
+                    '<p class="student-dashboard-empty">No subjects have been assigned to your profile yet.</p>';
+            } else {
+                const {
+                    data: subjects,
+                    error: subjectsError
+                } = await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", subjectIds)
+                    .order("name", { ascending: true });
+
+                if (subjectsError) {
+                    console.error("Subject details error:", subjectsError);
+                    subjectContainer.innerHTML =
+                        '<p class="student-dashboard-empty">Your subject details are temporarily unavailable.</p>';
+                } else {
+                    const gradeTotals = new Map();
+
+                    (grades || []).forEach(grade => {
+                        if (!grade.subject_id) return;
+                        const current = gradeTotals.get(grade.subject_id) || {
+                            score: 0,
+                            maximum: 0
+                        };
+                        current.score += Number(grade.score) || 0;
+                        current.maximum += Number(grade.max_score) || 0;
+                        gradeTotals.set(grade.subject_id, current);
+                    });
+
+                    subjectContainer.innerHTML = "";
+
+                    (subjects || []).forEach(subject => {
+                        const totals = gradeTotals.get(subject.id);
+                        const percentage =
+                            totals && totals.maximum > 0
+                                ? Math.max(0, Math.min(100, (totals.score / totals.maximum) * 100))
+                                : null;
+
+                        const row = document.createElement("div");
+                        row.className = "student-subject-row";
+
+                        const main = document.createElement("div");
+                        main.className = "student-subject-main";
+
+                        const name = document.createElement("span");
+                        name.className = "student-subject-name";
+                        name.textContent = subject.name || "Subject";
+
+                        const code = document.createElement("span");
+                        code.className = "student-subject-code";
+                        code.textContent = subject.code || "Enrolled subject";
+
+                        main.appendChild(name);
+                        main.appendChild(code);
+
+                        const score = document.createElement("span");
+                        score.className = "student-subject-score";
+                        score.textContent =
+                            percentage === null
+                                ? "No grade yet"
+                                : Math.round(percentage) + "%";
+
+                        row.appendChild(main);
+                        row.appendChild(score);
+
+                        const track = document.createElement("div");
+                        track.className = "student-subject-progress";
+
+                        const fill = document.createElement("span");
+                        fill.style.width =
+                            percentage === null ? "0%" : percentage + "%";
+
+                        track.appendChild(fill);
+                        row.appendChild(track);
+                        subjectContainer.appendChild(row);
+                    });
+                }
+            }
         }
     }
 
@@ -1003,15 +1220,7 @@ async function loadStudentDashboard() {
 
     if (assignmentsContainer) {
 
-        const todayISO =
-            today.toISOString()
-                .split("T")[0];
-
-
-        const todayString =
-    new Date().toISOString().split("T")[0];
-
-const {
+        const {
     data: assignments,
     error: assignmentsError
 } =
@@ -1535,6 +1744,79 @@ const {
                 "No record";
         }
 
+    }
+
+
+    // ======================================
+    // UPCOMING SCHOOL EVENTS
+    // ======================================
+
+    const eventsContainer =
+        document.getElementById("studentEventsContainer");
+
+    if (eventsContainer) {
+        const {
+            data: events,
+            error: eventsError
+        } = await supabaseClient
+            .from("school_events")
+            .select("title, description, event_date, start_time, location, category")
+            .gte("event_date", todayString)
+            .order("event_date", { ascending: true })
+            .order("start_time", { ascending: true })
+            .limit(4);
+
+        if (eventsError) {
+            console.error("Student school events error:", eventsError);
+            eventsContainer.innerHTML =
+                '<p class="student-dashboard-empty">School events could not be loaded.</p>';
+        } else if (!events || events.length === 0) {
+            eventsContainer.innerHTML =
+                '<p class="student-dashboard-empty">There are no upcoming school events at the moment.</p>';
+        } else {
+            eventsContainer.innerHTML = "";
+
+            events.forEach(event => {
+                const eventDate = new Date(event.event_date + "T12:00:00");
+                const row = document.createElement("div");
+                row.className = "student-event-row";
+
+                const dateBox = document.createElement("div");
+                dateBox.className = "student-event-date";
+
+                const day = document.createElement("strong");
+                day.textContent = String(eventDate.getDate());
+
+                const month = document.createElement("span");
+                month.textContent = eventDate.toLocaleDateString("en-GB", {
+                    month: "short"
+                });
+
+                dateBox.appendChild(day);
+                dateBox.appendChild(month);
+
+                const details = document.createElement("div");
+                details.className = "student-event-details";
+
+                const title = document.createElement("strong");
+                title.textContent = event.title || "School event";
+
+                const metadata = [];
+                if (event.category) metadata.push(event.category);
+                if (event.start_time) metadata.push(event.start_time.slice(0, 5));
+                if (event.location) metadata.push(event.location);
+
+                const meta = document.createElement("span");
+                meta.textContent = metadata.join(" • ") || "See the school calendar for details";
+
+                details.appendChild(title);
+                details.appendChild(meta);
+
+                row.appendChild(dateBox);
+                row.appendChild(details);
+                eventsContainer.appendChild(row);
+            });
+        }
     }
 
 
