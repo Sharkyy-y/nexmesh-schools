@@ -40,6 +40,74 @@ function nexmeshSafeImageURL(value) {
     return "";
 }
 
+function nexmeshStudentPhotoStoragePath(value) {
+    const rawValue = String(value ?? "").trim();
+    if (!rawValue) return "";
+
+    try {
+        let objectPath = rawValue;
+
+        if (/^https?:\/\//i.test(rawValue)) {
+            const url = new URL(rawValue);
+            const expectedOrigin = new URL(SUPABASE_URL).origin;
+
+            if (url.origin !== expectedOrigin || url.protocol !== "https:") {
+                return "";
+            }
+
+            const prefixes = [
+                "/storage/v1/object/public/student-profile-photos/",
+                "/storage/v1/object/sign/student-profile-photos/"
+            ];
+
+            const prefix = prefixes.find(item => url.pathname.startsWith(item));
+            if (!prefix) return "";
+
+            objectPath = decodeURIComponent(url.pathname.slice(prefix.length));
+        }
+
+        objectPath = decodeURIComponent(objectPath).replace(/^\/+/, "");
+
+        const segments = objectPath.split("/");
+        const uuidPattern =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        if (
+            segments.length < 2 ||
+            !uuidPattern.test(segments[0]) ||
+            segments.some(segment => !segment || segment === "." || segment === "..") ||
+            objectPath.includes("\\")
+        ) {
+            return "";
+        }
+
+        return objectPath;
+    } catch (_) {
+        return "";
+    }
+}
+
+async function nexmeshResolveStudentPhotoURL(value) {
+    const objectPath = nexmeshStudentPhotoStoragePath(value);
+    if (!objectPath) return "";
+
+    try {
+        const { data, error } = await supabaseClient
+            .storage
+            .from("student-profile-photos")
+            .createSignedUrl(objectPath, 900);
+
+        if (error || !data?.signedUrl) {
+            return "";
+        }
+
+        return data.signedUrl;
+    } catch (error) {
+        console.warn("Student photo could not be authorised for display:", error);
+        return "";
+    }
+}
+
 
 
 // ==========================================
@@ -1752,13 +1820,18 @@ const placeholder =
     );
 
 
+const resolvedStudentPhotoURL =
+    await nexmeshResolveStudentPhotoURL(
+        student.profile_photo_url
+    );
+
 if (
-    student.profile_photo_url &&
+    resolvedStudentPhotoURL &&
     photo
 ) {
 
     photo.src =
-        student.profile_photo_url;
+        resolvedStudentPhotoURL;
 
     photo.style.display =
         "block";
@@ -1997,25 +2070,23 @@ if (cameraButton) {
 
 
                         // ----------------------------------
-                        // GET PUBLIC URL
+                        // CREATE A SHORT-LIVED DISPLAY URL
                         // ----------------------------------
 
                         const {
-                            data: publicUrlData
-                        } =
-                            supabaseClient
-                                .storage
-                                .from(
-                                    "student-profile-photos"
-                                )
-                                .getPublicUrl(
-                                    filePath
-                                );
+                            data: signedPhotoData,
+                            error: signedPhotoError
+                        } = await supabaseClient
+                            .storage
+                            .from("student-profile-photos")
+                            .createSignedUrl(filePath, 900);
 
+                        if (signedPhotoError || !signedPhotoData?.signedUrl) {
+                            throw signedPhotoError || new Error("Unable to create a secure photo URL.");
+                        }
 
-                        const photoUrl =
-                            publicUrlData
-                                .publicUrl;
+                        // Store the Storage path, not a publicly accessible URL.
+                        const photoUrl = filePath;
 
 
                         // ----------------------------------
@@ -2062,7 +2133,7 @@ if (cameraButton) {
                         if (photo) {
 
                             photo.src =
-                                photoUrl;
+                                signedPhotoData.signedUrl;
 
                             photo.style.display =
                                 "block";
@@ -5168,7 +5239,13 @@ async function loadAdminStudents() {
 
     studentsContainer.innerHTML = "";
 
-    studentList.forEach(student => {
+    const studentPhotoURLs = await Promise.all(
+        studentList.map(student =>
+            nexmeshResolveStudentPhotoURL(student.profile_photo_url)
+        )
+    );
+
+    studentList.forEach((student, index) => {
 
         const card = document.createElement("div");
         card.className = "student-admin-card";
@@ -5184,7 +5261,7 @@ async function loadAdminStudents() {
                 .toUpperCase()
             : "S";
 
-        const safePhotoURL = nexmeshSafeImageURL(student.profile_photo_url);
+        const safePhotoURL = studentPhotoURLs[index];
 
         const photo = safePhotoURL
             ? `
@@ -19911,7 +19988,7 @@ if (snapshotPending) {
 // RENDER STUDENT DIRECTORY
 // ==========================================
 
-function renderFeeManagementStudents(students) {
+async function renderFeeManagementStudents(students) {
 
     const container = document.getElementById(
         "feeStudentsContainer"
@@ -19929,7 +20006,13 @@ function renderFeeManagementStudents(students) {
         return;
     }
 
-    students.forEach(student => {
+    const studentPhotoURLs = await Promise.all(
+        students.map(student =>
+            nexmeshResolveStudentPhotoURL(student.profile_photo_url)
+        )
+    );
+
+    students.forEach((student, index) => {
 
         const card = document.createElement("div");
         card.className = "student-admin-card";
@@ -19937,11 +20020,11 @@ function renderFeeManagementStudents(students) {
         const info = document.createElement("div");
         info.className = "student-admin-info";
 
-        if (student.profile_photo_url) {
+        if (studentPhotoURLs[index]) {
 
             const photo = document.createElement("img");
 
-            photo.src = student.profile_photo_url;
+            photo.src = studentPhotoURLs[index];
             photo.alt = student.full_name || "Student";
             photo.className = "student-admin-photo";
 
