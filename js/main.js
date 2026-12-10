@@ -1163,9 +1163,7 @@ async function loadStudentDashboard() {
                 end_time,
                 teacher_name,
                 room,
-                subjects (
-                    name
-                )
+                subject_id
             `)
             .eq(
                 "class_name",
@@ -1182,6 +1180,32 @@ async function loadStudentDashboard() {
                 }
             );
 
+
+        if (!timetableError && timetable?.length) {
+            const subjectIds = [...new Set(
+                timetable.map(lesson => lesson.subject_id).filter(Boolean)
+            )];
+
+            if (subjectIds.length) {
+                const { data: subjects, error: subjectsError } =
+                    await supabaseClient
+                        .from("subjects")
+                        .select("id, name")
+                        .in("id", subjectIds);
+
+                if (subjectsError) {
+                    console.warn("Today's timetable subject names unavailable:", subjectsError);
+                } else {
+                    const subjectMap = new Map(
+                        (subjects || []).map(subject => [subject.id, subject])
+                    );
+
+                    timetable.forEach(lesson => {
+                        lesson.subjects = subjectMap.get(lesson.subject_id) || null;
+                    });
+                }
+            }
+        }
 
         if (timetableError) {
 
@@ -1313,13 +1337,10 @@ async function loadStudentDashboard() {
         .from("assignments")
         .select(`
             id,
+            subject_id,
             title,
             description,
-            due_date,
-            subjects (
-                name,
-                code
-            )
+            due_date
         `)
         .eq(
             "class_name",
@@ -1346,6 +1367,31 @@ async function loadStudentDashboard() {
             assignmentsError
         );
 
+        if (!assignmentsError && assignments?.length) {
+            const subjectIds = [...new Set(
+                assignments.map(assignment => assignment.subject_id).filter(Boolean)
+            )];
+
+            if (subjectIds.length) {
+                const { data: subjects, error: subjectsError } =
+                    await supabaseClient
+                        .from("subjects")
+                        .select("id, name, code")
+                        .in("id", subjectIds);
+
+                if (subjectsError) {
+                    console.warn("Dashboard assignment subject names unavailable:", subjectsError);
+                } else {
+                    const subjectMap = new Map(
+                        (subjects || []).map(subject => [subject.id, subject])
+                    );
+
+                    assignments.forEach(assignment => {
+                        assignment.subjects = subjectMap.get(assignment.subject_id) || null;
+                    });
+                }
+            }
+        }
 
         if (assignmentsError) {
 
@@ -8927,16 +8973,12 @@ async function loadAdminStudentGrades(student) {
         .from("grades")
         .select(`
             id,
+            subject_id,
             assessment,
             score,
             max_score,
             comments,
-            created_at,
-            subjects (
-                id,
-                name,
-                code
-            )
+            created_at
         `)
         .eq("student_id", student.id)
         .order("created_at", { ascending: false });
@@ -8954,6 +8996,29 @@ async function loadAdminStudentGrades(student) {
     }
 
     const results = grades || [];
+    const gradeSubjectIds = [...new Set(
+        results.map(grade => grade.subject_id).filter(Boolean)
+    )];
+
+    if (gradeSubjectIds.length) {
+        const { data: subjects, error: subjectsError } =
+            await supabaseClient
+                .from("subjects")
+                .select("id, name, code")
+                .in("id", gradeSubjectIds);
+
+        if (subjectsError) {
+            console.warn("Admin grade subject names unavailable:", subjectsError);
+        } else {
+            const subjectMap = new Map(
+                (subjects || []).map(subject => [subject.id, subject])
+            );
+
+            results.forEach(grade => {
+                grade.subjects = subjectMap.get(grade.subject_id) || null;
+            });
+        }
+    }
 
     // Match assessment names to their categories.
     function getCategory(assessment) {
@@ -9775,29 +9840,40 @@ async function loadTeacherDashboard() {
             error: subjectsError
         } = await supabaseClient
             .from("teacher_subjects")
-            .select(`
-                subject_id,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
-            `)
+            .select("subject_id")
             .eq("teacher_id", teacher.id);
 
 
         if (subjectsError) {
-
-            console.error(
-                "Teacher subjects error:",
-                subjectsError
-            );
-
+            console.error("Teacher subjects error:", subjectsError);
         }
 
+        const teacherSubjectIds = [...new Set(
+            (teacherSubjects || []).map(item => item.subject_id).filter(Boolean)
+        )];
 
-        const subjects =
-            teacherSubjects || [];
+        let subjectMap = new Map();
+
+        if (teacherSubjectIds.length) {
+            const { data: subjectDetails, error: subjectDetailsError } =
+                await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", teacherSubjectIds);
+
+            if (subjectDetailsError) {
+                console.warn("Teacher dashboard subject details unavailable:", subjectDetailsError);
+            } else {
+                subjectMap = new Map(
+                    (subjectDetails || []).map(subject => [subject.id, subject])
+                );
+            }
+        }
+
+        const subjects = (teacherSubjects || []).map(item => ({
+            ...item,
+            subjects: subjectMap.get(item.subject_id) || null
+        }));
 
 
         teacherSubjectCount.textContent =
@@ -10158,14 +10234,7 @@ async function loadTeacherGrades() {
             error: subjectsError
         } = await supabaseClient
             .from("teacher_subjects")
-            .select(`
-                subject_id,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
-            `)
+            .select("subject_id")
             .eq("teacher_id", teacher.id);
 
         if (subjectsError) {
@@ -10181,7 +10250,35 @@ async function loadTeacherGrades() {
             return;
         }
 
-        const subjects = teacherSubjects || [];
+        const assignedSubjectIds = [...new Set(
+            (teacherSubjects || []).map(item => item.subject_id).filter(Boolean)
+        )];
+
+        let assignedSubjectsById = new Map();
+
+        if (assignedSubjectIds.length) {
+            const { data: subjectDetails, error: subjectDetailsError } =
+                await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", assignedSubjectIds);
+
+            if (subjectDetailsError) {
+                console.error("Teacher subject details error:", subjectDetailsError);
+                subjectSelect.innerHTML =
+                    '<option value="">Unable to load subjects</option>';
+                return;
+            }
+
+            assignedSubjectsById = new Map(
+                (subjectDetails || []).map(subject => [subject.id, subject])
+            );
+        }
+
+        const subjects = (teacherSubjects || []).map(item => ({
+            ...item,
+            subjects: assignedSubjectsById.get(item.subject_id) || null
+        }));
 
 
         // NO SUBJECTS
@@ -12293,14 +12390,7 @@ async function loadTeacherAssignmentSubjects() {
             error
         } = await supabaseClient
             .from("teacher_subjects")
-            .select(`
-                subject_id,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
-            `)
+            .select("subject_id")
             .eq("teacher_id", user.id);
 
         if (error) {
@@ -12308,12 +12398,29 @@ async function loadTeacherAssignmentSubjects() {
         }
 
 
-        teacherAssignmentSubjects =
-            (data || [])
-                .map(function (item) {
-                    return item.subjects;
-                })
-                .filter(Boolean);
+        const subjectIds = [...new Set(
+            (data || []).map(item => item.subject_id).filter(Boolean)
+        )];
+
+        let subjectMap = new Map();
+
+        if (subjectIds.length) {
+            const { data: subjectDetails, error: subjectDetailsError } =
+                await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", subjectIds);
+
+            if (subjectDetailsError) throw subjectDetailsError;
+
+            subjectMap = new Map(
+                (subjectDetails || []).map(subject => [subject.id, subject])
+            );
+        }
+
+        teacherAssignmentSubjects = subjectIds
+            .map(id => subjectMap.get(id))
+            .filter(Boolean);
 
 
         const subjectSelect =
@@ -12669,18 +12776,37 @@ async function loadTeacherAssignments() {
                 title,
                 description,
                 due_date,
-                created_at,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
+                created_at
             `)
             .eq("school_id", teacherProfile.school_id)
             .in("subject_id", subjectIds)
             .order("due_date", { ascending: true });
 
         if (assignmentError) throw assignmentError;
+
+        const assignmentSubjectIds = [...new Set(
+            (assignments || []).map(item => item.subject_id).filter(Boolean)
+        )];
+
+        if (assignmentSubjectIds.length) {
+            const { data: subjectDetails, error: subjectDetailsError } =
+                await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", assignmentSubjectIds);
+
+            if (subjectDetailsError) {
+                console.warn("Teacher assignment subject names unavailable:", subjectDetailsError);
+            } else {
+                const subjectMap = new Map(
+                    (subjectDetails || []).map(subject => [subject.id, subject])
+                );
+
+                assignments.forEach(assignment => {
+                    assignment.subjects = subjectMap.get(assignment.subject_id) || null;
+                });
+            }
+        }
 
         if (!assignments?.length) {
             container.innerHTML =
@@ -13957,17 +14083,36 @@ async function loadTeacherTimetable() {
                 room,
                 day_of_week,
                 start_time,
-                end_time,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
+                end_time
             `)
             .eq("teacher_id", user.id)
             .order("start_time", { ascending: true });
 
         if (timetableError) throw timetableError;
+
+        const timetableSubjectIds = [...new Set(
+            (timetable || []).map(lesson => lesson.subject_id).filter(Boolean)
+        )];
+
+        if (timetableSubjectIds.length) {
+            const { data: subjectDetails, error: subjectDetailsError } =
+                await supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", timetableSubjectIds);
+
+            if (subjectDetailsError) {
+                console.warn("Teacher timetable subject names unavailable:", subjectDetailsError);
+            } else {
+                const subjectMap = new Map(
+                    (subjectDetails || []).map(subject => [subject.id, subject])
+                );
+
+                timetable.forEach(lesson => {
+                    lesson.subjects = subjectMap.get(lesson.subject_id) || null;
+                });
+            }
+        }
 
         console.log("Teacher timetable:", timetable);
 
@@ -16632,10 +16777,7 @@ async function initTeacherAttendance() {
             day_of_week,
             start_time,
             end_time,
-            room,
-            subjects (
-                name
-            )
+            room
         `)
         .eq("teacher_id", user.id)
         .order("day_of_week")
@@ -16648,7 +16790,32 @@ async function initTeacherAttendance() {
         return;
     }
 
-    teacherLessons = lessons || [];
+    const attendanceSubjectIds = [...new Set(
+        (lessons || []).map(lesson => lesson.subject_id).filter(Boolean)
+    )];
+
+    let attendanceSubjectMap = new Map();
+
+    if (attendanceSubjectIds.length) {
+        const { data: subjectDetails, error: subjectDetailsError } =
+            await supabaseClient
+                .from("subjects")
+                .select("id, name")
+                .in("id", attendanceSubjectIds);
+
+        if (subjectDetailsError) {
+            console.warn("Attendance lesson subject names unavailable:", subjectDetailsError);
+        } else {
+            attendanceSubjectMap = new Map(
+                (subjectDetails || []).map(subject => [subject.id, subject])
+            );
+        }
+    }
+
+    teacherLessons = (lessons || []).map(lesson => ({
+        ...lesson,
+        subjects: attendanceSubjectMap.get(lesson.subject_id) || null
+    }));
 
     lessonSelect.innerHTML = "";
 
