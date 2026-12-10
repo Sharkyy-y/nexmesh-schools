@@ -1232,3 +1232,26 @@
     }
 
 }
+
+
+/* Student dashboard polish: green active state and narrow-screen cards */
+@media (max-width: 750px) {
+    body.student-portal .sidebar-nav a.active {
+        background: rgba(16, 185, 129, 0.22) !important;
+        color: #ffffff !important;
+    }
+
+    body.student-portal .student-dashboard-lower-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    body.student-portal .student-quick-links {
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    body.student-portal .student-quick-links a {
+        min-width: max-content;
+    }
+}
