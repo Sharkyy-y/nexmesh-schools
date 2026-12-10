@@ -12429,126 +12429,203 @@ if (
 // ==========================================
 
 let teacherAssignmentSubjects = [];
+let teacherAssignmentClassesBySubject = new Map();
 
 
 // LOAD TEACHER SUBJECTS
 async function loadTeacherAssignmentSubjects() {
 
-    console.log("Loading teacher assignment subjects...");
+    const subjectSelect =
+        document.getElementById("teacherAssignmentSubject");
+
+    const classInput =
+        document.getElementById("teacherAssignmentClass");
+
+    const classList =
+        document.getElementById("teacherAssignmentClassOptions");
+
+    if (!subjectSelect || !classInput || !classList) return;
+
+    subjectSelect.innerHTML = '<option value="">Loading subjects...</option>';
+    classInput.value = "";
+    classList.innerHTML = "";
+    teacherAssignmentSubjects = [];
+    teacherAssignmentClassesBySubject = new Map();
 
     try {
-
         const {
-            data: {
-                user
-            },
+            data: { user },
             error: userError
         } = await supabaseClient.auth.getUser();
 
-        if (userError) {
-            throw userError;
+        if (userError || !user) {
+            throw userError || new Error("No authenticated teacher found.");
         }
 
-        if (!user) {
-            console.error("No authenticated teacher found.");
-            return;
-        }
-
-
-        // GET SUBJECTS ASSIGNED TO THIS TEACHER
         const {
-            data,
-            error
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, school_id, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            throw profileError || new Error("An active teacher account is required.");
+        }
+
+        const {
+            data: teacherSubjects,
+            error: teacherSubjectsError
         } = await supabaseClient
             .from("teacher_subjects")
             .select("subject_id")
-            .eq("teacher_id", user.id);
+            .eq("teacher_id", user.id)
+            .eq("school_id", profile.school_id);
 
-        if (error) {
-            throw error;
-        }
-
+        if (teacherSubjectsError) throw teacherSubjectsError;
 
         const subjectIds = [...new Set(
-            (data || []).map(item => item.subject_id).filter(Boolean)
+            (teacherSubjects || []).map(item => item.subject_id).filter(Boolean)
         )];
 
-        let subjectMap = new Map();
-
-        if (subjectIds.length) {
-            const { data: subjectDetails, error: subjectDetailsError } =
-                await supabaseClient
-                    .from("subjects")
-                    .select("id, name, code")
-                    .in("id", subjectIds);
-
-            if (subjectDetailsError) throw subjectDetailsError;
-
-            subjectMap = new Map(
-                (subjectDetails || []).map(subject => [subject.id, subject])
-            );
-        }
-
-        teacherAssignmentSubjects = subjectIds
-            .map(id => subjectMap.get(id))
-            .filter(Boolean);
-
-
-        const subjectSelect =
-            document.getElementById(
-                "teacherAssignmentSubject"
-            );
-
-
-        if (!subjectSelect) {
+        if (!subjectIds.length) {
+            subjectSelect.innerHTML =
+                '<option value="">No subjects assigned</option>';
+            classInput.placeholder = "No assigned classes available";
             return;
         }
 
+        const {
+            data: subjects,
+            error: subjectsError
+        } = await supabaseClient
+            .from("subjects")
+            .select("id, name, code")
+            .in("id", subjectIds);
+
+        if (subjectsError) throw subjectsError;
+
+        teacherAssignmentSubjects = subjects || [];
+
+        const {
+            data: enrolments,
+            error: enrolmentError
+        } = await supabaseClient
+            .from("student_subjects")
+            .select("subject_id, student_id")
+            .in("subject_id", subjectIds)
+            .eq("school_id", profile.school_id);
+
+        if (enrolmentError) throw enrolmentError;
+
+        const studentIds = [...new Set(
+            (enrolments || []).map(row => row.student_id).filter(Boolean)
+        )];
+
+        let studentsById = new Map();
+
+        if (studentIds.length) {
+            const {
+                data: students,
+                error: studentsError
+            } = await supabaseClient
+                .from("students")
+                .select("id, class_name")
+                .in("id", studentIds)
+                .eq("school_id", profile.school_id);
+
+            if (studentsError) throw studentsError;
+
+            studentsById = new Map(
+                (students || []).map(student => [student.id, student])
+            );
+        }
+
+        teacherAssignmentClassesBySubject = new Map();
+
+        (enrolments || []).forEach(enrolment => {
+            const student = studentsById.get(enrolment.student_id);
+            const className = String(student?.class_name || "").trim();
+
+            if (!className) return;
+
+            const current =
+                teacherAssignmentClassesBySubject.get(enrolment.subject_id) || [];
+
+            if (!current.some(
+                value => nexmeshNormalizeClassName(value) === nexmeshNormalizeClassName(className)
+            )) {
+                current.push(className);
+            }
+
+            teacherAssignmentClassesBySubject.set(enrolment.subject_id, current);
+        });
 
         subjectSelect.innerHTML =
-            `<option value="">
-                Select subject
-            </option>`;
+            '<option value="">Select subject</option>';
 
-
-        teacherAssignmentSubjects.forEach(
-            function (subject) {
-
-                const option =
-                    document.createElement("option");
-
+        teacherAssignmentSubjects
+            .sort((a,b) => String(a.name || "").localeCompare(String(b.name || "")))
+            .forEach(subject => {
+                const option = document.createElement("option");
                 option.value = subject.id;
-
-                option.textContent =
-                    subject.name +
-                    (
-                        subject.code
-                            ? " (" +
-                              subject.code +
-                              ")"
-                            : ""
-                    );
-
+                option.textContent = subject.name +
+                    (subject.code ? " (" + subject.code + ")" : "");
                 subjectSelect.appendChild(option);
+            });
 
+        const updateClassOptions = () => {
+            const subjectId = subjectSelect.value;
+            const availableClasses =
+                teacherAssignmentClassesBySubject.get(subjectId) || [];
+
+            const currentValue = classInput.value;
+
+            classList.innerHTML = "";
+
+            availableClasses.forEach(className => {
+                const option = document.createElement("option");
+                option.value = className;
+                classList.appendChild(option);
+            });
+
+            classInput.placeholder = availableClasses.length
+                ? "Choose one of your assigned classes"
+                : "No enrolled classes are assigned for this subject";
+
+            if (
+                currentValue &&
+                !availableClasses.some(
+                    className =>
+                        nexmeshNormalizeClassName(className) ===
+                        nexmeshNormalizeClassName(currentValue)
+                )
+            ) {
+                classInput.value = "";
             }
-        );
+        };
 
+        if (subjectSelect.dataset.classOptionsBound !== "true") {
+            subjectSelect.addEventListener("change", updateClassOptions);
+            subjectSelect.dataset.classOptionsBound = "true";
+        }
 
-        console.log(
-            "Teacher assignment subjects loaded:",
-            teacherAssignmentSubjects
-        );
+        updateClassOptions();
 
     } catch (error) {
-
-        console.error(
-            "Error loading teacher assignment subjects:",
-            error
-        );
-
+        console.error("Error loading teacher assignment subjects/classes:", error);
+        subjectSelect.innerHTML =
+            '<option value="">Unable to load subjects</option>';
+        classInput.placeholder = "Classes unavailable";
     }
-
 }
 
 
@@ -12624,12 +12701,28 @@ async function createTeacherAssignment() {
         return;
     }
 
+    const allowedClasses =
+        teacherAssignmentClassesBySubject.get(subjectId) || [];
+
+    const assignedClass = allowedClasses.find(
+        value =>
+            nexmeshNormalizeClassName(value) ===
+            nexmeshNormalizeClassName(className)
+    );
+
+    if (!assignedClass) {
+        message.textContent =
+            "Choose a class currently assigned to you for this subject.";
+        message.style.color = "#b91c1c";
+        return;
+    }
+
 
     const assignmentData = {
 
         subject_id: subjectId,
 
-        class_name: className,
+        class_name: assignedClass,
 
         title: title,
 
@@ -13200,16 +13293,17 @@ async function editTeacherAssignment(
     }
 
 
-    document.getElementById(
-        "teacherAssignmentSubject"
-    ).value =
-        assignment.subject_id;
+    const assignmentSubjectSelect =
+        document.getElementById("teacherAssignmentSubject");
 
+    assignmentSubjectSelect.value = assignment.subject_id;
+    assignmentSubjectSelect.dispatchEvent(
+        new Event("change", { bubbles: true })
+    );
 
     document.getElementById(
         "teacherAssignmentClass"
-    ).value =
-        assignment.class_name;
+    ).value = assignment.class_name;
 
 
     document.getElementById(
