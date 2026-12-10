@@ -1163,12 +1163,9 @@ async function loadStudentDashboard() {
                 end_time,
                 teacher_name,
                 room,
-                subject_id
+                subject_id,
+                class_name
             `)
-            .eq(
-                "class_name",
-                student.class_name
-            )
             .eq(
                 "day_of_week",
                 todayName
@@ -1181,9 +1178,15 @@ async function loadStudentDashboard() {
             );
 
 
-        if (!timetableError && timetable?.length) {
+        const visibleTodayTimetable = (timetable || []).filter(
+            lesson =>
+                nexmeshNormalizeClassName(lesson.class_name) ===
+                nexmeshNormalizeClassName(student.class_name)
+        );
+
+        if (!timetableError && visibleTodayTimetable.length) {
             const subjectIds = [...new Set(
-                timetable.map(lesson => lesson.subject_id).filter(Boolean)
+                visibleTodayTimetable.map(lesson => lesson.subject_id).filter(Boolean)
             )];
 
             if (subjectIds.length) {
@@ -1200,7 +1203,7 @@ async function loadStudentDashboard() {
                         (subjects || []).map(subject => [subject.id, subject])
                     );
 
-                    timetable.forEach(lesson => {
+                    visibleTodayTimetable.forEach(lesson => {
                         lesson.subjects = subjectMap.get(lesson.subject_id) || null;
                     });
                 }
@@ -1221,8 +1224,7 @@ async function loadStudentDashboard() {
             `;
 
         } else if (
-            !timetable ||
-            timetable.length === 0
+            visibleTodayTimetable.length === 0
         ) {
 
             timetableContainer.innerHTML = `
@@ -1236,7 +1238,7 @@ async function loadStudentDashboard() {
             timetableContainer.innerHTML = "";
 
 
-            timetable.forEach(
+            visibleTodayTimetable.forEach(
                 function (lesson) {
 
                     const lessonElement =
@@ -1342,10 +1344,6 @@ async function loadStudentDashboard() {
             description,
             due_date
         `)
-        .eq(
-            "class_name",
-            student.class_name
-        )
         .gte(
             "due_date",
             todayString
@@ -1367,9 +1365,15 @@ async function loadStudentDashboard() {
             assignmentsError
         );
 
-        if (!assignmentsError && assignments?.length) {
+        const visibleClassAssignments = (assignments || []).filter(
+            assignment =>
+                nexmeshNormalizeClassName(assignment.class_name) ===
+                nexmeshNormalizeClassName(student.class_name)
+        );
+
+        if (!assignmentsError && visibleClassAssignments.length) {
             const subjectIds = [...new Set(
-                assignments.map(assignment => assignment.subject_id).filter(Boolean)
+                visibleClassAssignments.map(assignment => assignment.subject_id).filter(Boolean)
             )];
 
             if (subjectIds.length) {
@@ -1386,7 +1390,7 @@ async function loadStudentDashboard() {
                         (subjects || []).map(subject => [subject.id, subject])
                     );
 
-                    assignments.forEach(assignment => {
+                    visibleClassAssignments.forEach(assignment => {
                         assignment.subjects = subjectMap.get(assignment.subject_id) || null;
                     });
                 }
@@ -1417,7 +1421,7 @@ async function loadStudentDashboard() {
         } else {
 
             const assignmentList =
-                assignments || [];
+                visibleClassAssignments;
 
 
             // Update assignment number
@@ -3822,10 +3826,6 @@ async function loadFullTimetable() {
             start_time,
             end_time
         `)
-        .eq(
-            "class_name",
-            student.class_name
-        )
         .order(
             "start_time",
             {
@@ -3857,6 +3857,12 @@ async function loadFullTimetable() {
 
 
     // ERROR
+    const visibleTimetable = (timetable || []).filter(
+        lesson =>
+            nexmeshNormalizeClassName(lesson.class_name) ===
+            nexmeshNormalizeClassName(student.class_name)
+    );
+
     if (timetableError) {
 
         console.error(timetableError);
@@ -3868,7 +3874,7 @@ async function loadFullTimetable() {
     }
 
     const timetableSubjectIds = [...new Set(
-        (timetable || []).map(lesson => lesson.subject_id).filter(Boolean)
+        visibleTimetable.map(lesson => lesson.subject_id).filter(Boolean)
     )];
 
     let timetableSubjectsById = new Map();
@@ -3891,15 +3897,14 @@ async function loadFullTimetable() {
         }
     }
 
-    (timetable || []).forEach(lesson => {
+    visibleTimetable.forEach(lesson => {
         lesson.subjects = timetableSubjectsById.get(lesson.subject_id) || null;
     });
 
 
     // NO DATA
     if (
-        !timetable ||
-        timetable.length === 0
+        visibleTimetable.length === 0
     ) {
 
         timetableContainer.innerHTML = `
@@ -3944,7 +3949,7 @@ async function loadFullTimetable() {
     days.forEach(function (day) {
 
         const dayLessons =
-            timetable.filter(
+            visibleTimetable.filter(
                 function (lesson) {
 
                     return (
@@ -4258,10 +4263,6 @@ async function loadAssignmentsPage() {
                 description,
                 due_date
             `)
-            .eq(
-                "class_name",
-                student.class_name
-            )
             .order(
                 "due_date",
                 {
@@ -19243,14 +19244,16 @@ if (container) {
 
                     const { data, error } = await supabaseClient
                         .from("assignments")
-                        .select("id, subject_id, title, description, due_date")
-                        .eq("class_name", student.class_name)
+                        .select("id, subject_id, title, description, due_date, class_name")
                         .gte("due_date", today)
                         .order("due_date", { ascending: true });
 
                     if (error) throw error;
 
-                    const assignments = data || [];
+                    const assignments = (data || []).filter(assignment =>
+                        nexmeshNormalizeClassName(assignment.class_name) ===
+                        nexmeshNormalizeClassName(student.class_name)
+                    );
 
                     // Resolve subjects separately; embedded subjects are ambiguous
                     // because this database has both single-column and composite
