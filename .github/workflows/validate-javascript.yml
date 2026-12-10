@@ -1,4 +1,4 @@
-name: Validate JavaScript
+name: Validate Application Code
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  syntax:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check JavaScript syntax
+      - name: Check browser JavaScript syntax
         shell: bash
         run: |
           set -euo pipefail
@@ -29,3 +29,18 @@ jobs:
             echo "Checking $file"
             node --check "$file"
           done < <(find js -type f -name '*.js' -print | sort)
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+          cache: true
+
+      - name: Type-check Supabase Edge Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            echo "Checking $file"
+            deno check "$file"
+          done < <(find supabase/functions -type f -name '*.ts' -print | sort)
