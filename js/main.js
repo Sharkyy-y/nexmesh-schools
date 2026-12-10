@@ -40,6 +40,32 @@ function nexmeshSafeImageURL(value) {
     return "";
 }
 
+function nexmeshNormalizeClassName(value) {
+    return String(value ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/^(year|form)\s*/i, "")
+        .replace(/\s+/g, "");
+}
+
+function nexmeshAnnouncementVisibleToStudent(announcement, student) {
+    const targetRole = String(announcement?.target_role ?? "all")
+        .trim()
+        .toLowerCase();
+
+    if (targetRole && targetRole !== "all" && targetRole !== "student") {
+        return false;
+    }
+
+    const rawTargetClass = String(announcement?.target_class ?? "all").trim();
+    if (!rawTargetClass || rawTargetClass.toLowerCase() === "all") {
+        return true;
+    }
+
+    return nexmeshNormalizeClassName(rawTargetClass) ===
+        nexmeshNormalizeClassName(student?.class_name);
+}
+
 async function loadStudentSchoolBranding() {
     const brandingElements = document.querySelectorAll(".student-school-name");
     if (!brandingElements.length) return;
@@ -1545,8 +1571,11 @@ async function loadStudentDashboard() {
 
         } else {
 
-            const announcementList =
-                announcements || [];
+            const announcementList = (announcements || [])
+                .filter(announcement =>
+                    nexmeshAnnouncementVisibleToStudent(announcement, student)
+                )
+                .slice(0, 5);
 
 
             // Show number of recent announcements
@@ -5173,308 +5202,137 @@ async function submitAssignment(
 
 async function loadAnnouncementsPage() {
 
-    console.log("Loading announcements page...");
+    const container =
+        document.getElementById("announcementsPageContainer");
 
+    if (!container) return;
 
-    // GET CURRENT USER
+    container.innerHTML =
+        '<p class="loading-message">Loading announcements...</p>';
 
-    const {
-        data: {
-            user
-        },
-        error: userError
-    } =
-        await supabaseClient.auth.getUser();
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
 
+        if (userError || !user) {
+            window.location.href = "login.html";
+            return;
+        }
 
-    if (userError || !user) {
-
-        console.error(
-            "Announcements user error:",
-            userError
-        );
-
-        window.location.href =
-            "login.html";
-
-        return;
-    }
-
-
-    // GET STUDENT
-
-    const {
-        data: student,
-        error: studentError
-    } =
-        await supabaseClient
+        const {
+            data: student,
+            error: studentError
+        } = await supabaseClient
             .from("students")
-            .select("*")
+            .select("id, user_id, full_name, class_name, school_id")
             .eq("user_id", user.id)
             .single();
 
+        if (studentError || !student) {
+            console.error("Announcements student error:", studentError);
+            container.textContent = "Your student profile could not be loaded.";
+            return;
+        }
 
-    if (studentError || !student) {
+        const studentName =
+            document.getElementById("announcementsStudentName");
 
-        console.error(
-            "Announcements student error:",
-            studentError
-        );
+        if (studentName) {
+            studentName.textContent = student.full_name || "Student";
+        }
 
-        return;
-    }
+        const initial =
+            document.getElementById("announcementsInitial");
 
+        if (initial) {
+            initial.textContent =
+                (student.full_name || "S").charAt(0).toUpperCase();
+        }
 
-    // STUDENT NAME
-
-    const studentName =
-        document.getElementById(
-            "announcementsStudentName"
-        );
-
-    if (studentName) {
-
-        studentName.textContent =
-            student.full_name;
-
-    }
-
-
-    // INITIAL
-
-    const initial =
-        document.getElementById(
-            "announcementsInitial"
-        );
-
-    if (initial) {
-
-        initial.textContent =
-            student.full_name
-                .charAt(0)
-                .toUpperCase();
-
-    }
-
-
-    // GET ANNOUNCEMENTS
-
-    const {
-        data: announcements,
-        error: announcementsError
-    } =
-        await supabaseClient
+        const {
+            data: announcements,
+            error: announcementsError
+        } = await supabaseClient
             .from("announcements")
-            .select(`
-                id,
-                title,
-                message,
-                target_role,
-                target_class,
-                created_at
-            `)
-            .order(
-                "created_at",
-                {
-                    ascending: false
-                }
+            .select("id, title, message, target_role, target_class, created_at")
+            .order("created_at", { ascending: false })
+            .limit(100);
+
+        if (announcementsError) throw announcementsError;
+
+        const visibleAnnouncements = (announcements || [])
+            .filter(announcement =>
+                nexmeshAnnouncementVisibleToStudent(announcement, student)
             );
 
+        if (!visibleAnnouncements.length) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <h3>No announcements for you yet</h3>
+                    <p>School updates addressed to students or your class will appear here.</p>
+                </div>
+            `;
+            return;
+        }
 
-    console.log(
-        "ANNOUNCEMENTS PAGE RESULT:",
-        announcements
-    );
+        container.innerHTML = "";
 
+        visibleAnnouncements.forEach(announcement => {
+            const card = document.createElement("article");
+            card.className = "admin-announcement-item student-announcement-card";
 
-    console.log(
-        "ANNOUNCEMENTS PAGE ERROR:",
-        announcementsError
-    );
+            const title = document.createElement("h3");
+            title.textContent = announcement.title || "School announcement";
 
+            const message = document.createElement("p");
+            message.textContent = announcement.message || "";
 
-    const container =
-        document.getElementById(
-            "announcementsPageContainer"
-        );
+            const metadata = document.createElement("div");
+            metadata.className = "announcement-meta";
 
+            const audience = document.createElement("span");
+            audience.className = "announcement-target";
+            audience.textContent =
+                announcement.target_class &&
+                String(announcement.target_class).toLowerCase() !== "all"
+                    ? "For " + (student.class_name || "your class")
+                    : "For all students";
 
-    if (!container) {
-        return;
+            const date = document.createElement("span");
+            date.textContent = announcement.created_at
+                ? "Posted " + new Date(announcement.created_at).toLocaleDateString(
+                    "en-KE",
+                    { day: "numeric", month: "short", year: "numeric" }
+                )
+                : "";
+
+            metadata.appendChild(audience);
+            metadata.appendChild(date);
+
+            card.appendChild(title);
+            card.appendChild(message);
+            card.appendChild(metadata);
+            container.appendChild(card);
+        });
+
+    } catch (error) {
+        console.error("Student announcements error:", error);
+        container.textContent =
+            "Announcements could not be loaded. Please refresh the page.";
     }
-
-
-    // ERROR
-
-    if (announcementsError) {
-
-        console.error(
-            announcementsError
-        );
-
-        container.innerHTML =
-            "<p>Unable to load announcements.</p>";
-
-        return;
-    }
-
-
-    // NO ANNOUNCEMENTS
-
-    if (
-        !announcements ||
-        announcements.length === 0
-    ) {
-
-        container.innerHTML = `
-
-            <div class="empty-state">
-
-                <h3>
-                    No announcements
-                </h3>
-
-                <p>
-                    There are currently no school
-                    announcements.
-                </p>
-
-            </div>
-
-        `;
-
-        return;
-    }
-
-
-    // CLEAR CONTAINER
-
-    container.innerHTML = "";
-
-
-    // CREATE ANNOUNCEMENTS
-
-   announcements.forEach(
-    function (announcement) {
-
-        const announcementElement =
-            document.createElement("div");
-
-        announcementElement.className =
-            "admin-announcement-item";
-
-
-        const roleNames = {
-            all: "🌍 Everyone",
-            student: "🎓 Student Portal",
-            teacher: "👨‍🏫 Teacher Portal",
-            parent: "👨‍👩‍👧 Parent Portal",
-            admin: "🛡️ Admin Portal"
-        };
-
-
-        const targetRole =
-            roleNames[
-                announcement.target_role
-            ] ||
-            announcement.target_role;
-
-
-        const targetClass =
-            announcement.target_class === "all"
-                ? "All Classes"
-                : announcement.target_class;
-
-
-        const createdDate =
-            new Date(
-                announcement.created_at
-            );
-
-
-        const formattedDate =
-            createdDate.toLocaleDateString(
-                "en-GB",
-                {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric"
-                }
-            );
-
-
-        announcementElement.innerHTML = `
-
-            <h3>
-                ${nexmeshEscapeHTML(announcement.title)}
-            </h3>
-
-            <p>
-                ${nexmeshEscapeHTML(announcement.message)}
-            </p>
-
-            <div class="announcement-meta">
-
-                <span class="announcement-target">
-                    ${nexmeshEscapeHTML(targetRole)}
-                </span>
-
-                <span class="announcement-target">
-                    🎯 ${nexmeshEscapeHTML(targetClass)}
-                </span>
-
-                <span>
-                    📅 ${formattedDate}
-                </span>
-
-            </div>
-
-
-            <div class="announcement-actions">
-
-                <button
-                    class="announcement-edit-button"
-                    onclick="editAnnouncement('${announcement.id}')">
-
-                    ✏️ Edit
-
-                </button>
-
-
-                <button
-                    class="announcement-delete-button"
-                    onclick="deleteAnnouncement('${announcement.id}')">
-
-                    🗑️ Delete
-
-                </button>
-
-            </div>
-
-        `;
-
-
-        adminAnnouncementsContainer.appendChild(
-            announcementElement
-        );
-
-    }
-);
-
 }
+
 
 // ==========================================
 // START ANNOUNCEMENTS PAGE
 // ==========================================
 
 if (
-    window.location.pathname.includes(
-        "announcements.html"
-    )
+    window.location.pathname.toLowerCase().includes("announcements.html")
 ) {
-
     loadAnnouncementsPage();
-
 }
 
 // Automatically load assignments when assignments page opens
