@@ -4720,7 +4720,7 @@ async function loadAssignmentsPage() {
                                 ${
                                     subjectCode
                                         ? " • " +
-                                          subjectCode
+                                          nexmeshEscapeHTML(subjectCode)
                                         : ""
                                 }
 
@@ -4741,8 +4741,10 @@ async function loadAssignmentsPage() {
                     <p class="assignment-description">
 
                         ${
-                            assignment.description ||
-                            "No description provided."
+                            nexmeshEscapeHTML(
+                                assignment.description ||
+                                "No description provided."
+                            )
                         }
 
                     </p>
@@ -6501,18 +6503,6 @@ document.addEventListener(
             );
 
 
-        console.log(
-            "TEACHER MODAL ELEMENTS:",
-            {
-                addTeacherButton,
-                teacherModal,
-                closeTeacherButton,
-                cancelTeacherButton,
-                teacherForm
-            }
-        );
-
-
         // ==========================================
         // OPEN ADD TEACHER MODAL
         // ==========================================
@@ -6582,12 +6572,12 @@ document.addEventListener(
                 }
             );
 
-        } else {
-
+        } else if (
+            window.location.pathname.toLowerCase().includes("admin-teachers.html")
+        ) {
             console.error(
-                "ADD TEACHER BUTTON NOT FOUND"
+                "Admin Teachers page is missing its Add Teacher button."
             );
-
         }
 
 
@@ -7941,12 +7931,6 @@ async function deleteAnnouncement(id) {
 // ======================================
 // PUBLISH ANNOUNCEMENT
 // ======================================
-
-console.log(
-    "ADMIN ANNOUNCEMENT FORM:",
-    announcementForm
-);
-
 
 if (announcementForm) {
 
@@ -11401,11 +11385,6 @@ if (
     loadTeacherGrades();
 
 }
-
-console.log(
-    "TEACHER GRADES PAGE CHECK:",
-    window.location.pathname
-);
 
 // ==========================================
 // TEACHER CONDUCT
