@@ -778,7 +778,7 @@ async function loadConductPage() {
                         <div class="record-header">
 
                             <div class="record-title">
-                                ${record.title}
+                                ${conductEscapeHTML(record.title)}
                             </div>
 
                             <div class="record-points negative">
@@ -788,7 +788,7 @@ async function loadConductPage() {
                         </div>
 
                         <div class="record-description">
-                            ${record.description || ""}
+                            ${conductEscapeHTML(record.description || "")}
                         </div>
 
                     </div>
