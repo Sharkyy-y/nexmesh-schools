@@ -16460,3 +16460,28 @@ body.student-portal .stat-card {
         gap: 6px;
     }
 }
+
+
+.student-submission-file-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 9px;
+    padding: 7px 11px;
+    border: 1px solid #b7e4ca;
+    border-radius: 8px;
+    background: #f0fdf4;
+    color: #166534;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.student-submission-file-button:hover {
+    background: #dcfce7;
+}
+
+.student-submission-file-button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
