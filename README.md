@@ -28,11 +28,15 @@ A multi-school management platform with separate experiences for administrators,
 │   ├── mobile-dashboard.css
 │   ├── login.css
 │   └── calendar.css
-└── js/
-    ├── main.js             Shared application logic
-    ├── admin-parents.js
-    ├── calendar-page.js
-    └── parent-*.js         Parent authentication and password flows
+├── js/
+│   ├── main.js             Shared application logic
+│   ├── admin-parents.js
+│   ├── calendar-page.js
+│   └── parent-*.js         Parent authentication and password flows
+├── supabase/
+│   ├── functions/          Deployed Edge Function source
+│   └── migrations/         Versioned database and policy changes
+└── .github/workflows/      JavaScript and Deno validation
 ```
 
 ## Development
@@ -59,11 +63,12 @@ Do not use production student or parent accounts for destructive tests.
 
 ## Database change management
 
-The connected Supabase database currently contains the live schema, but this repository does not yet contain a versioned `supabase/migrations` history. Before treating the project as production-ready, establish a migration baseline and commit every future schema, policy, function, and trigger change as a reviewed migration. Never make undocumented manual production changes.
+The repository now contains the initial versioned migration history under `supabase/migrations`. Every future schema, policy, index, function, and trigger change must be added as a reviewed migration and applied through the Supabase migration workflow. Keep deployed Edge Function source under `supabase/functions/<function-name>/index.ts` and ensure it matches the deployed function. Never make undocumented manual production changes.
 
 ## Release checklist
 
-- [ ] JavaScript syntax checks pass.
+- [ ] Browser JavaScript syntax checks pass.
+- [ ] Supabase Edge Functions pass Deno type checks.
 - [ ] All portal pages load without console errors.
 - [ ] Admin, teacher, student, and parent role access is verified.
 - [ ] A user from one school cannot read or change another school's records.
@@ -72,5 +77,5 @@ The connected Supabase database currently contains the live schema, but this rep
 - [ ] Empty states, loading states, and error states are understandable.
 - [ ] Keyboard navigation, form labels, focus states, and contrast are checked.
 - [ ] Mobile layouts are checked at narrow phone widths and tablet widths.
-- [ ] Database changes are represented in version-controlled migrations.
+- [ ] Database migration history matches the live Supabase migration list.
 - [ ] Production Edge Functions and their source are version-controlled and deployed deliberately.
