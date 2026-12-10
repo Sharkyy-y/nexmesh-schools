@@ -12633,91 +12633,64 @@ if (teacherAssignmentForm) {
 
 async function loadTeacherAssignments() {
 
-    console.log("Loading teacher assignments...");
-
-    const container =
-        document.getElementById(
-            "teacherAssignmentsContainer"
-        );
-
-    if (!container) {
-        return;
-    }
+    const container = document.getElementById("teacherAssignmentsContainer");
+    if (!container) return;
 
     container.innerHTML =
-        `<div class="teacher-loading">
-            Loading assignments...
-        </div>`;
+        '<div class="teacher-loading">Loading assignments...</div>';
 
     try {
-
         const {
-            data: {
-                user
-            },
+            data: { user },
             error: userError
         } = await supabaseClient.auth.getUser();
 
-        if (userError) {
-            throw userError;
+        if (userError || !user) {
+            window.location.href = "login.html";
+            return;
         }
 
-        if (!user) {
-            throw new Error(
-                "No authenticated teacher found."
-            );
+        const {
+            data: teacherProfile,
+            error: teacherProfileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, school_id, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            teacherProfileError ||
+            !teacherProfile ||
+            teacherProfile.role !== "teacher" ||
+            teacherProfile.is_active !== true ||
+            !teacherProfile.school_id
+        ) {
+            container.innerHTML =
+                '<div class="teacher-error">Your active teacher account could not be verified.</div>';
+            return;
         }
-
-
-        // ======================================
-        // GET TEACHER'S SUBJECTS
-        // ======================================
 
         const {
             data: teacherSubjects,
             error: subjectError
         } = await supabaseClient
             .from("teacher_subjects")
-            .select(`
-                subject_id,
-                subjects (
-                    id,
-                    name,
-                    code
-                )
-            `)
-            .eq(
-                "teacher_id",
-                user.id
-            );
+            .select("subject_id")
+            .eq("teacher_id", user.id)
+            .eq("school_id", teacherProfile.school_id);
 
-        if (subjectError) {
-            throw subjectError;
-        }
+        if (subjectError) throw subjectError;
 
+        const subjectIds = [
+            ...new Set((teacherSubjects || []).map(item => item.subject_id).filter(Boolean))
+        ];
 
-        const subjectIds =
-            (teacherSubjects || []).map(
-                function (item) {
-                    return item.subject_id;
-                }
-            );
-
-
-        if (subjectIds.length === 0) {
-
+        if (!subjectIds.length) {
             container.innerHTML =
-                `<div class="teacher-empty">
-                    You are not assigned to any subjects yet.
-                </div>`;
-
+                '<div class="teacher-empty">You are not assigned to any subjects yet.</div>';
             return;
         }
-
-
-        // ======================================
-        // GET ASSIGNMENTS
-        // ======================================
 
         const {
             data: assignments,
@@ -12738,171 +12711,296 @@ async function loadTeacherAssignments() {
                     code
                 )
             `)
-            .in(
-                "subject_id",
-                subjectIds
-            )
-            .order(
-                "due_date",
-                {
-                    ascending: true
-                }
-            );
+            .eq("school_id", teacherProfile.school_id)
+            .in("subject_id", subjectIds)
+            .order("due_date", { ascending: true });
 
+        if (assignmentError) throw assignmentError;
 
-        if (assignmentError) {
-            throw assignmentError;
-        }
-
-
-        if (
-            !assignments ||
-            assignments.length === 0
-        ) {
-
+        if (!assignments?.length) {
             container.innerHTML =
-                `<div class="teacher-empty">
-                    No assignments have been created yet.
-                </div>`;
-
+                '<div class="teacher-empty">No assignments have been created for your subjects yet.</div>';
             return;
         }
 
+        const assignmentIds = assignments.map(item => item.id);
+
+        const {
+            data: submissionRows,
+            error: submissionCountError
+        } = await supabaseClient
+            .from("submissions")
+            .select("id, assignment_id")
+            .in("assignment_id", assignmentIds);
+
+        if (submissionCountError) {
+            console.error("Teacher assignment submission counts error:", submissionCountError);
+        }
+
+        const submissionCounts = new Map();
+        (submissionRows || []).forEach(row => {
+            submissionCounts.set(
+                row.assignment_id,
+                (submissionCounts.get(row.assignment_id) || 0) + 1
+            );
+        });
 
         container.innerHTML = "";
 
+        assignments.forEach(assignment => {
+            const card = document.createElement("article");
+            card.className = "teacher-assignment-card";
 
-        // ======================================
-        // DISPLAY ASSIGNMENTS
-        // ======================================
+            const subjectName =
+                assignment.subjects?.name || "Unknown Subject";
 
-        assignments.forEach(
-            function (assignment) {
+            const dueDate = assignment.due_date
+                ? new Date(assignment.due_date + "T12:00:00").toLocaleDateString(
+                    "en-GB",
+                    { day: "numeric", month: "short", year: "numeric" }
+                )
+                : "No due date";
 
-                const card =
-                    document.createElement("div");
+            const count = submissionCounts.get(assignment.id) || 0;
 
-                card.className =
-                    "teacher-assignment-card";
-
-
-                const subject =
-                    assignment.subjects;
-
-
-                const formattedDate =
-                    assignment.due_date
-                        ? new Date(
-                              assignment.due_date
-                          ).toLocaleDateString(
-                              "en-GB",
-                              {
-                                  day: "numeric",
-                                  month: "short",
-                                  year: "numeric"
-                              }
-                          )
-                        : "No due date";
-
-
-                card.innerHTML = `
-
-                    <div class="teacher-assignment-card-top">
-
-                        <div>
-
-                            <span class="teacher-assignment-subject">
-                                ${
-                                    subject
-                                        ? nexmeshEscapeHTML(subject.name)
-                                        : "Unknown Subject"
-                                }
-                            </span>
-
-                            <h3>
-                                ${nexmeshEscapeHTML(assignment.title)}
-                            </h3>
-
-                        </div>
-
+            card.innerHTML = `
+                <div class="teacher-assignment-card-top">
+                    <div>
+                        <span class="teacher-assignment-subject">
+                            ${nexmeshEscapeHTML(subjectName)}
+                        </span>
+                        <h3>${nexmeshEscapeHTML(assignment.title)}</h3>
                     </div>
+                </div>
 
+                <div class="teacher-assignment-details">
+                    <p><strong>Class:</strong> ${nexmeshEscapeHTML(assignment.class_name)}</p>
+                    <p><strong>Due:</strong> ${nexmeshEscapeHTML(dueDate)}</p>
+                    <p><strong>Submissions:</strong> ${count}</p>
+                </div>
 
-                    <div class="teacher-assignment-details">
+                ${assignment.description ? `
+                    <p class="teacher-assignment-description">
+                        ${nexmeshEscapeHTML(assignment.description)}
+                    </p>
+                ` : ""}
 
-                        <p>
-                            <strong>Class:</strong>
-                            ${nexmeshEscapeHTML(assignment.class_name)}
-                        </p>
+                <div class="teacher-assignment-actions">
+                    <button
+                        type="button"
+                        class="teacher-assignment-review-button"
+                        onclick="toggleTeacherAssignmentSubmissions('${assignment.id}')"
+                    >Review submissions (${count})</button>
 
-                        <p>
-                            <strong>Due:</strong>
-                            ${formattedDate}
-                        </p>
+                    <button
+                        type="button"
+                        class="teacher-assignment-edit-button"
+                        onclick="editTeacherAssignment('${assignment.id}')"
+                    >Edit</button>
 
-                    </div>
+                    <button
+                        type="button"
+                        class="teacher-assignment-delete-button"
+                        onclick="deleteTeacherAssignment('${assignment.id}')"
+                    >Delete</button>
+                </div>
 
+                <div
+                    id="teacher-submissions-${assignment.id}"
+                    class="teacher-assignment-submissions"
+                    hidden
+                ></div>
+            `;
 
-                    ${
-                        assignment.description
-                            ? `
-                                <p class="teacher-assignment-description">
-                                    ${nexmeshEscapeHTML(assignment.description)}
-                                </p>
-                            `
-                            : ""
-                    }
-
-
-                    <div class="teacher-assignment-actions">
-
-                        <button
-                            type="button"
-                            class="teacher-assignment-edit-button"
-                            onclick="editTeacherAssignment('${assignment.id}')"
-                        >
-                            Edit
-                        </button>
-
-                        <button
-                            type="button"
-                            class="teacher-assignment-delete-button"
-                            onclick="deleteTeacherAssignment('${assignment.id}')"
-                        >
-                            Delete
-                        </button>
-
-                    </div>
-
-                `;
-
-
-                container.appendChild(card);
-
-            }
-        );
-
-
-        console.log(
-            "Teacher assignments loaded:",
-            assignments
-        );
-
+            container.appendChild(card);
+        });
 
     } catch (error) {
-
-        console.error(
-            "Load teacher assignments error:",
-            error
-        );
-
+        console.error("Load teacher assignments error:", error);
         container.innerHTML =
-            `<div class="teacher-error">
-                Unable to load assignments.
-            </div>`;
+            '<div class="teacher-error">Unable to load assignments. Please refresh the page.</div>';
+    }
+}
 
+
+// ==========================================
+// TEACHER ASSIGNMENT SUBMISSION REVIEW
+// ==========================================
+
+async function toggleTeacherAssignmentSubmissions(assignmentId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(assignmentId))) {
+        return;
     }
 
+    const panel = document.getElementById("teacher-submissions-" + assignmentId);
+    if (!panel) return;
+
+    panel.hidden = !panel.hidden;
+    if (panel.hidden || panel.dataset.loaded === "true") return;
+
+    panel.textContent = "Loading student submissions...";
+
+    try {
+        const {
+            data: submissions,
+            error: submissionsError
+        } = await supabaseClient
+            .from("submissions")
+            .select("id, student_id, submission_text, submitted_at, status, file_path")
+            .eq("assignment_id", assignmentId)
+            .order("submitted_at", { ascending: false });
+
+        if (submissionsError) throw submissionsError;
+
+        if (!submissions?.length) {
+            panel.textContent = "No students have submitted this assignment yet.";
+            panel.dataset.loaded = "true";
+            return;
+        }
+
+        const studentIds = [...new Set(
+            submissions.map(item => item.student_id).filter(Boolean)
+        )];
+
+        const {
+            data: students,
+            error: studentsError
+        } = await supabaseClient
+            .from("students")
+            .select("id, full_name, admission_number, class_name")
+            .in("id", studentIds);
+
+        if (studentsError) {
+            console.error("Teacher submission student lookup error:", studentsError);
+        }
+
+        const studentMap = new Map(
+            (students || []).map(student => [student.id, student])
+        );
+
+        panel.innerHTML = "";
+
+        submissions.forEach(submission => {
+            const student = studentMap.get(submission.student_id);
+            const item = document.createElement("div");
+            item.className = "teacher-submission-item";
+
+            const heading = document.createElement("div");
+            heading.className = "teacher-submission-heading";
+
+            const name = document.createElement("strong");
+            name.textContent = student?.full_name || "Student";
+
+            const status = document.createElement("span");
+            status.textContent = submission.status || "Submitted";
+            status.className = "teacher-submission-status";
+
+            heading.appendChild(name);
+            heading.appendChild(status);
+            item.appendChild(heading);
+
+            const details = document.createElement("p");
+            const submittedDate = submission.submitted_at
+                ? new Date(submission.submitted_at).toLocaleString("en-KE")
+                : "Submission date unavailable";
+
+            details.textContent = [
+                student?.admission_number || "",
+                student?.class_name || "",
+                submittedDate
+            ].filter(Boolean).join(" • ");
+            item.appendChild(details);
+
+            if (submission.submission_text) {
+                const response = document.createElement("p");
+                response.className = "teacher-submission-text";
+                response.textContent = submission.submission_text;
+                item.appendChild(response);
+            }
+
+            if (submission.file_path) {
+                const fileButton = document.createElement("button");
+                fileButton.type = "button";
+                fileButton.className = "teacher-submission-file-button";
+                fileButton.textContent = "Open attached file";
+                fileButton.addEventListener("click", () => {
+                    openTeacherSubmissionAttachment(submission.file_path, fileButton);
+                });
+                item.appendChild(fileButton);
+            }
+
+            panel.appendChild(item);
+        });
+
+        panel.dataset.loaded = "true";
+
+    } catch (error) {
+        console.error("Teacher submission review error:", error);
+        panel.textContent =
+            "Submissions could not be loaded. Check your subject assignment or try again.";
+    }
+}
+
+
+async function openTeacherSubmissionAttachment(filePath, button) {
+    const path = String(filePath || "");
+    const segments = path.split("/");
+    const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+        segments.length !== 3 ||
+        !uuidPattern.test(segments[0]) ||
+        !uuidPattern.test(segments[1]) ||
+        segments.some(segment => !segment || segment === "." || segment === "..") ||
+        path.includes("\\")
+    ) {
+        console.error("Invalid assignment attachment path.");
+        return;
+    }
+
+    // Open the new tab synchronously so browser popup protection doesn't block it.
+    const fileWindow = window.open("about:blank", "_blank");
+    if (!fileWindow) {
+        alert("Please allow pop-ups to open student attachments.");
+        return;
+    }
+
+    const originalText = button?.textContent;
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Preparing file...";
+    }
+
+    try {
+        const {
+            data,
+            error
+        } = await supabaseClient
+            .storage
+            .from("assignment-submissions")
+            .createSignedUrl(path, 900);
+
+        if (error || !data?.signedUrl) {
+            throw error || new Error("The attachment could not be authorised.");
+        }
+
+        fileWindow.location.replace(data.signedUrl);
+
+    } catch (error) {
+        console.error("Teacher attachment access error:", error);
+        fileWindow.close();
+        if (button) {
+            button.textContent = "Unable to open attachment";
+        }
+    } finally {
+        if (button) {
+            button.disabled = false;
+            if (button.textContent === "Preparing file...") {
+                button.textContent = originalText || "Open attached file";
+            }
+        }
+    }
 }
 
 
