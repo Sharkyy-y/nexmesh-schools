@@ -4496,7 +4496,8 @@ async function loadAssignmentsPage() {
                 assignment_id,
                 submission_text,
                 submitted_at,
-                status
+                status,
+                file_path
             `)
             .eq(
                 "student_id",
@@ -4877,6 +4878,27 @@ async function loadAssignmentsPage() {
             `;
 
 
+            if (existingSubmission?.file_path) {
+                const statusElement =
+                    assignmentElement.querySelector(".submission-status");
+
+                if (statusElement) {
+                    const fileButton = document.createElement("button");
+                    fileButton.type = "button";
+                    fileButton.className = "student-submission-file-button";
+                    fileButton.textContent = "Open submitted attachment";
+                    fileButton.addEventListener("click", () => {
+                        openStudentAssignmentAttachment(
+                            existingSubmission.file_path,
+                            user.id,
+                            assignment.id,
+                            fileButton
+                        );
+                    });
+                    statusElement.appendChild(fileButton);
+                }
+            }
+
             container.appendChild(
                 assignmentElement
             );
@@ -4889,6 +4911,75 @@ async function loadAssignmentsPage() {
         "Assignments page loaded successfully."
     );
 
+}
+
+
+// ==========================================
+// OPEN STUDENT SUBMISSION ATTACHMENT
+// ==========================================
+
+async function openStudentAssignmentAttachment(filePath, userId, assignmentId, button) {
+    const path = String(filePath || "");
+    const segments = path.split("/");
+    const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+        segments.length !== 3 ||
+        segments[0] !== userId ||
+        segments[1] !== assignmentId ||
+        !uuidPattern.test(segments[0]) ||
+        !uuidPattern.test(segments[1]) ||
+        segments.some(segment => !segment || segment === "." || segment === "..") ||
+        path.includes("\\")
+    ) {
+        console.error("Invalid student attachment path.");
+        return;
+    }
+
+    const fileWindow = window.open("about:blank", "_blank");
+
+    if (!fileWindow) {
+        alert("Please allow pop-ups to open your submitted attachment.");
+        return;
+    }
+
+    const originalText = button?.textContent;
+
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Preparing file...";
+    }
+
+    try {
+        const { data, error } = await supabaseClient
+            .storage
+            .from("assignment-submissions")
+            .createSignedUrl(path, 900);
+
+        if (error || !data?.signedUrl) {
+            throw error || new Error("Your attachment could not be opened.");
+        }
+
+        fileWindow.location.replace(data.signedUrl);
+
+    } catch (error) {
+        console.error("Student attachment access error:", error);
+        fileWindow.close();
+
+        if (button) {
+            button.textContent = "Unable to open attachment";
+        }
+
+    } finally {
+        if (button) {
+            button.disabled = false;
+
+            if (button.textContent === "Preparing file...") {
+                button.textContent = originalText || "Open submitted attachment";
+            }
+        }
+    }
 }
 
 
