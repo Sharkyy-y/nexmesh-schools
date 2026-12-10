@@ -51,6 +51,7 @@ function nexmeshNormalizeClassName(value) {
 async function nexmeshGetSchoolTimeContext(schoolId) {
     let timeZone =
         Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    let schoolDetails = null;
 
     if (schoolId) {
         const { data: school, error } = await supabaseClient
@@ -61,8 +62,12 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
 
         if (error) {
             console.warn("School time settings unavailable:", error);
-        } else if (school?.timezone) {
-            timeZone = school.timezone;
+        } else if (school) {
+            schoolDetails = school;
+
+            if (school.timezone) {
+                timeZone = school.timezone;
+            }
         }
     }
 
@@ -86,9 +91,9 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
 
     return {
         timeZone,
-        schoolName: school?.school_name || "",
-        locale: school?.locale || "en-KE",
-        currencyCode: school?.currency_code || "KES",
+        schoolName: schoolDetails?.school_name || "",
+        locale: schoolDetails?.locale || "en-KE",
+        currencyCode: schoolDetails?.currency_code || "KES",
         today: value("year") + "-" + value("month") + "-" + value("day")
     };
 }
