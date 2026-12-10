@@ -264,7 +264,7 @@
 
 </head>
 
-<body>
+<body class="student-portal">
 
 <div class="layout">
 
@@ -272,11 +272,11 @@
 
     <aside class="sidebar">
 
-        <div class="logo">
+        <div class="logo student-school-name">
             Nexmesh Skools
         </div>
 
-        <nav class="nav">
+        <nav class="nav sidebar-nav">
 
     <a href="student-dashboard.html">
         <span>⌂</span> Dashboard
@@ -330,6 +330,7 @@
         <div class="topbar">
 
             <div>
+                <p class="student-school-name" style="font-size:12px;color:#64748b;margin-bottom:5px;">Nexmesh Skools</p>
                 <h1>Conduct</h1>
 
                 <p class="student-name" id="studentName">
@@ -458,6 +459,16 @@
 
 
 <script>
+
+function conductEscapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
 
 async function loadConductPage() {
 
@@ -720,17 +731,17 @@ async function loadConductPage() {
                         <div class="record-header">
 
                             <div class="record-title">
-                                ${record.title}
+                                ${conductEscapeHTML(record.title)}
                             </div>
 
                             <div class="record-points positive">
-                                +${record.points}
+                                +${conductEscapeHTML(Number(record.points) || 0)}
                             </div>
 
                         </div>
 
                         <div class="record-description">
-                            ${record.description || ""}
+                            ${conductEscapeHTML(record.description || "")}
                         </div>
 
                     </div>
