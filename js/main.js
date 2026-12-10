@@ -18251,12 +18251,16 @@ async function initialiseParentDashboard() {
         if (element) element.textContent = value;
     };
 
+    let parentSchoolTimeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
     const formatDate = date => {
         if (!date) return "Date unavailable";
 
         const value = String(date);
+        const dateOnly = value.length === 10;
         const parsed = new Date(
-            value.length === 10 ? value + "T00:00:00" : value
+            dateOnly ? value + "T12:00:00Z" : value
         );
 
         return Number.isNaN(parsed.getTime())
@@ -18264,7 +18268,8 @@ async function initialiseParentDashboard() {
             : parsed.toLocaleDateString("en-GB", {
                 day: "numeric",
                 month: "short",
-                year: "numeric"
+                year: "numeric",
+                timeZone: dateOnly ? "UTC" : parentSchoolTimeZone
             });
     };
 
@@ -18328,11 +18333,17 @@ async function initialiseParentDashboard() {
             error: profileError
         } = await supabaseClient
             .from("profiles")
-            .select("id, full_name, email, role")
+            .select("id, full_name, email, role, school_id, is_active")
             .eq("id", user.id)
             .single();
 
-        if (profileError || !profile || profile.role !== "parent") {
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== "parent" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
             console.error("Parent verification error:", profileError);
 
             alert("This account is not authorised to access the Parent Portal.");
@@ -18350,14 +18361,20 @@ async function initialiseParentDashboard() {
         setText("parentWelcomeName", parentName);
         setText("parentInitial", parentName.charAt(0).toUpperCase());
 
+        const parentSchoolTime =
+            await nexmeshGetSchoolTimeContext(profile.school_id);
+
+        parentSchoolTimeZone = parentSchoolTime.timeZone;
+
         setText(
             "parentTodayDate",
-            new Date().toLocaleDateString("en-KE", {
+            new Intl.DateTimeFormat("en-KE", {
+                timeZone: parentSchoolTimeZone,
                 weekday: "long",
                 day: "numeric",
                 month: "long",
                 year: "numeric"
-            })
+            }).format(new Date())
         );
 
         // 3. GET LINKED CHILDREN
@@ -18405,7 +18422,7 @@ async function initialiseParentDashboard() {
             error: studentsError
         } = await supabaseClient
             .from("students")
-            .select("id, full_name, admission_number, class_name")
+            .select("id, full_name, admission_number, class_name, school_id")
             .in("id", studentIds)
             .order("full_name");
 
@@ -19316,13 +19333,7 @@ if (container) {
 
             const loadAssignments = async () => {
                 try {
-                    const now = new Date();
-
-                    const today = [
-                        now.getFullYear(),
-                        String(now.getMonth() + 1).padStart(2, "0"),
-                        String(now.getDate()).padStart(2, "0")
-                    ].join("-");
+                    const today = parentSchoolTime.today;
 
                     const { data, error } = await supabaseClient
                         .from("assignments")
@@ -19369,16 +19380,14 @@ if (container) {
                     // Add upcoming assignment alerts to Parent Action Centre
 assignments.forEach(assignment => {
 
-    const dueDate = new Date(
-        assignment.due_date + "T00:00:00"
-    );
+    const dueDateTimestamp =
+        Date.parse(assignment.due_date + "T00:00:00Z");
 
-    const todayDate = new Date();
-    todayDate.setHours(0, 0, 0, 0);
+    const todayTimestamp =
+        Date.parse(today + "T00:00:00Z");
 
-    const daysUntilDue = Math.ceil(
-        (dueDate - todayDate) / (1000 * 60 * 60 * 24)
-    );
+    const daysUntilDue =
+        Math.round((dueDateTimestamp - todayTimestamp) / 86400000);
 
     if (daysUntilDue <= 3) {
 
