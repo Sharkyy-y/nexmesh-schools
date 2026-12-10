@@ -4294,6 +4294,7 @@ async function loadAssignmentsPage() {
                             <input
                                 type="file"
                                 id="submission-file-${assignment.id}"
+                                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif"
                             >
 
                         </label>
@@ -4456,6 +4457,28 @@ async function submitAssignment(
             ? fileInput.files[0]
             : null;
 
+    const allowedSubmissionTypes = new Set([
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/rtf",
+        "text/plain",
+        "text/csv",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif"
+    ]);
+
+    const maximumSubmissionFileSize = 10 * 1024 * 1024;
+
 
     // ------------------------------------------
     // VALIDATION
@@ -4473,6 +4496,24 @@ async function submitAssignment(
 
         }
 
+        return;
+    }
+
+    if (file && !allowedSubmissionTypes.has(file.type)) {
+        if (message) {
+            message.textContent =
+                "Please attach a PDF, Office document, text file, or JPG, PNG, WEBP, or GIF image.";
+            message.className = "submission-message error";
+        }
+        return;
+    }
+
+    if (file && file.size > maximumSubmissionFileSize) {
+        if (message) {
+            message.textContent =
+                "Attachments must be 10 MB or smaller.";
+            message.className = "submission-message error";
+        }
         return;
     }
 
@@ -4537,7 +4578,12 @@ async function submitAssignment(
                 )
                 .upload(
                     filePath,
-                    file
+                    file,
+                    {
+                        cacheControl: "3600",
+                        contentType: file.type,
+                        upsert: false
+                    }
                 );
 
 
@@ -4575,7 +4621,7 @@ async function submitAssignment(
     } =
         await supabaseClient
             .from("submissions")
-            .select("id")
+            .select("id, file_path")
             .eq(
                 "assignment_id",
                 assignmentId
@@ -4594,6 +4640,24 @@ async function submitAssignment(
             existingError
         );
 
+        if (filePath) {
+            const { error: cleanupError } = await supabaseClient
+                .storage
+                .from("assignment-submissions")
+                .remove([filePath]);
+
+            if (cleanupError) {
+                console.warn("Could not clean up unlinked attachment:", cleanupError);
+            }
+        }
+
+        if (message) {
+            message.textContent =
+                "We couldn't check your existing submission. Please try again.";
+            message.className = "submission-message error";
+        }
+
+        return;
     }
 
 
@@ -4619,6 +4683,12 @@ async function submitAssignment(
             "submitted"
 
     };
+
+    // Keep an existing attachment when the student edits text only.
+    // Save the new Storage path whenever a file was uploaded.
+    if (filePath) {
+        submissionData.file_path = filePath;
+    }
 
 
     let submissionError;
@@ -4668,6 +4738,18 @@ async function submitAssignment(
             submissionError
         );
 
+        // Remove a just-uploaded file if its database record was not saved.
+        if (filePath) {
+            const { error: cleanupError } = await supabaseClient
+                .storage
+                .from("assignment-submissions")
+                .remove([filePath]);
+
+            if (cleanupError) {
+                console.warn("Could not clean up unlinked attachment:", cleanupError);
+            }
+        }
+
 
         if (message) {
 
@@ -4680,6 +4762,23 @@ async function submitAssignment(
         }
 
         return;
+    }
+
+
+    // Remove the previous attachment only after the replacement record is saved.
+    if (
+        filePath &&
+        existingSubmission?.file_path &&
+        existingSubmission.file_path !== filePath
+    ) {
+        const { error: oldFileCleanupError } = await supabaseClient
+            .storage
+            .from("assignment-submissions")
+            .remove([existingSubmission.file_path]);
+
+        if (oldFileCleanupError) {
+            console.warn("The previous attachment could not be removed:", oldFileCleanupError);
+        }
     }
 
 
