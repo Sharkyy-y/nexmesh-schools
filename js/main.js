@@ -12797,6 +12797,15 @@ async function createTeacherAssignment() {
 
         form.reset();
 
+        const assignmentSubjectSelect =
+            document.getElementById("teacherAssignmentSubject");
+
+        if (assignmentSubjectSelect) {
+            assignmentSubjectSelect.dispatchEvent(
+                new Event("change", { bubbles: true })
+            );
+        }
+
         delete form.dataset.editingId;
 
 
