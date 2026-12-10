@@ -207,9 +207,17 @@
                         <input
                             type="text"
                             id="teacherAssignmentClass"
-                            placeholder="e.g. Year 13B"
+                            list="teacherAssignmentClassOptions"
+                            placeholder="Choose a subject first"
+                            autocomplete="off"
                             required
                         >
+
+                        <datalist id="teacherAssignmentClassOptions"></datalist>
+
+                        <small class="teacher-assignment-class-help">
+                            Only classes where you teach enrolled students are available.
+                        </small>
 
                     </div>
 
