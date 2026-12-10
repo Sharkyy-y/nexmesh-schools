@@ -40,6 +40,66 @@ function nexmeshSafeImageURL(value) {
     return "";
 }
 
+async function loadStudentSchoolBranding() {
+    const brandingElements = document.querySelectorAll(".student-school-name");
+    if (!brandingElements.length) return;
+
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) return;
+
+        const {
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("school_id, role, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.is_active !== true ||
+            !profile.school_id ||
+            profile.role !== "student"
+        ) {
+            return;
+        }
+
+        const {
+            data: school,
+            error: schoolError
+        } = await supabaseClient
+            .from("schools")
+            .select("school_name")
+            .eq("id", profile.school_id)
+            .maybeSingle();
+
+        if (schoolError || !school?.school_name) {
+            return;
+        }
+
+        brandingElements.forEach(element => {
+            element.textContent = school.school_name;
+        });
+
+        const pageTitle = document.title
+            .replace(/\s\|\sNexmesh Skools$/i, "")
+            .trim();
+
+        if (pageTitle) {
+            document.title = pageTitle + " | " + school.school_name;
+        }
+    } catch (error) {
+        console.warn("Student school branding could not be loaded:", error);
+    }
+}
+
 function nexmeshStudentPhotoStoragePath(value) {
     const rawValue = String(value ?? "").trim();
     if (!rawValue) return "";
@@ -25549,4 +25609,16 @@ if (
         .includes("teacher-dashboard.html")
 ) {
     initialiseTeacherNotificationCentre();
+}
+
+
+// ==========================================
+// DYNAMIC SCHOOL BRANDING FOR STUDENT PAGES
+// ==========================================
+
+if (
+    document.body?.classList.contains("student-portal") &&
+    !window.location.pathname.toLowerCase().includes("student-dashboard.html")
+) {
+    loadStudentSchoolBranding();
 }
