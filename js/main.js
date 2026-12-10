@@ -13392,202 +13392,139 @@ if (teacherAnnouncementCancelButton) {
 
 async function loadTeacherAnnouncements() {
 
-    console.log("Loading teacher announcements...");
-
-    const container =
-        document.getElementById(
-            "teacherAnnouncementsContainer"
-        );
-
-    if (!container) {
-        return;
-    }
+    const container = document.getElementById("teacherAnnouncementsContainer");
+    if (!container) return;
 
     container.innerHTML =
-        `<div class="teacher-loading">
-            Loading announcements...
-        </div>`;
+        '<div class="teacher-loading">Loading announcements...</div>';
 
     try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) {
+            window.location.href = "login.html";
+            return;
+        }
 
         const {
             data: announcements,
             error
         } = await supabaseClient
             .from("announcements")
-            .select(`
-                id,
-                title,
-                message,
-                target_role,
-                target_class,
-                created_at
-            `)
-            .order(
-                "created_at",
-                {
-                    ascending: false
-                }
-            );
+            .select("id, title, message, target_role, target_class, created_at, created_by")
+            .order("created_at", { ascending: false });
 
+        if (error) throw error;
 
-        if (error) {
-            throw error;
-        }
-
-
-        if (
-            !announcements ||
-            announcements.length === 0
-        ) {
-
+        if (!announcements?.length) {
             container.innerHTML =
-                `<div class="teacher-empty">
-                    No announcements have been published yet.
-                </div>`;
-
+                '<div class="teacher-empty">No announcements are addressed to teachers or the whole school.</div>';
             return;
         }
 
-
         container.innerHTML = "";
 
+        announcements.forEach(announcement => {
+            const card = document.createElement("article");
+            card.className = "teacher-announcement-card";
 
-        announcements.forEach(
-            function (announcement) {
+            const targetRole = String(announcement.target_role || "all").toLowerCase();
+            const targetText = targetRole === "teacher"
+                ? "Teachers"
+                : "All Portals";
 
-                const card =
-                    document.createElement("div");
+            const header = document.createElement("div");
+            header.className = "teacher-announcement-card-top";
 
-                card.className =
-                    "teacher-announcement-card";
+            const headerContent = document.createElement("div");
+            const target = document.createElement("span");
+            target.className = "teacher-announcement-target";
+            target.textContent = targetText;
 
+            const title = document.createElement("h3");
+            title.textContent = announcement.title || "School announcement";
 
-                const formattedDate =
-                    new Date(
-                        announcement.created_at
-                    ).toLocaleDateString(
-                        "en-GB",
-                        {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric"
-                        }
-                    );
+            headerContent.appendChild(target);
+            headerContent.appendChild(title);
+            header.appendChild(headerContent);
+            card.appendChild(header);
 
+            const details = document.createElement("div");
+            details.className = "teacher-announcement-details";
 
-                let targetText =
-                    "All Portals";
+            const classDetail = document.createElement("p");
+            classDetail.textContent =
+                "Class: " +
+                (
+                    announcement.target_class &&
+                    String(announcement.target_class).toLowerCase() !== "all"
+                        ? announcement.target_class
+                        : "All classes"
+                );
 
+            const dateDetail = document.createElement("p");
+            dateDetail.textContent =
+                "Published: " +
+                (
+                    announcement.created_at
+                        ? new Date(announcement.created_at).toLocaleDateString(
+                            "en-GB",
+                            { day: "numeric", month: "short", year: "numeric" }
+                        )
+                        : "Date unavailable"
+                );
 
-                if (
-                    announcement.target_role ===
-                    "student"
-                ) {
+            details.appendChild(classDetail);
+            details.appendChild(dateDetail);
+            card.appendChild(details);
 
-                    targetText =
-                        "Students";
+            const message = document.createElement("p");
+            message.className = "teacher-announcement-message";
+            message.textContent = announcement.message || "";
+            card.appendChild(message);
 
-                } else if (
-                    announcement.target_role ===
-                    "parent"
-                ) {
+            // Teachers may edit/delete only the announcements they created.
+            if (announcement.created_by === user.id) {
+                const actions = document.createElement("div");
+                actions.className = "teacher-announcement-actions";
 
-                    targetText =
-                        "Parents";
+                const editButton = document.createElement("button");
+                editButton.type = "button";
+                editButton.className = "teacher-announcement-edit-button";
+                editButton.textContent = "Edit";
+                editButton.addEventListener("click", () => {
+                    editTeacherAnnouncement(announcement.id);
+                });
 
-                }
+                const deleteButton = document.createElement("button");
+                deleteButton.type = "button";
+                deleteButton.className = "teacher-announcement-delete-button";
+                deleteButton.textContent = "Delete";
+                deleteButton.addEventListener("click", () => {
+                    deleteTeacherAnnouncement(announcement.id);
+                });
 
-
-               card.innerHTML = `
-
-    <div class="teacher-announcement-card-top">
-
-        <div>
-
-            <span class="teacher-announcement-target">
-                ${nexmeshEscapeHTML(targetText)}
-            </span>
-
-            <h3>
-                ${nexmeshEscapeHTML(announcement.title)}
-            </h3>
-
-        </div>
-
-    </div>
-
-
-    <div class="teacher-announcement-details">
-
-        <p>
-            <strong>Class:</strong>
-            ${nexmeshEscapeHTML(announcement.target_class)}
-        </p>
-
-        <p>
-            <strong>Published:</strong>
-            ${formattedDate}
-        </p>
-
-    </div>
-
-
-    <p class="teacher-announcement-message">
-        ${nexmeshEscapeHTML(announcement.message)}
-    </p>
-
-
-    <div class="teacher-announcement-actions">
-
-        <button
-            type="button"
-            class="teacher-announcement-edit-button"
-            onclick="editTeacherAnnouncement('${announcement.id}')"
-        >
-            Edit
-        </button>
-
-
-        <button
-            type="button"
-            class="teacher-announcement-delete-button"
-            onclick="deleteTeacherAnnouncement('${announcement.id}')"
-        >
-            Delete
-        </button>
-
-    </div>
-
-`;
-
-
-                container.appendChild(card);
-
+                actions.appendChild(editButton);
+                actions.appendChild(deleteButton);
+                card.appendChild(actions);
+            } else {
+                const ownershipNote = document.createElement("p");
+                ownershipNote.className = "teacher-announcement-readonly";
+                ownershipNote.textContent = "Published by school administration or another authorised user.";
+                card.appendChild(ownershipNote);
             }
-        );
 
-
-        console.log(
-            "Teacher announcements loaded:",
-            announcements
-        );
-
+            container.appendChild(card);
+        });
 
     } catch (error) {
-
-        console.error(
-            "Load teacher announcements error:",
-            error
-        );
-
+        console.error("Load teacher announcements error:", error);
         container.innerHTML =
-            `<div class="teacher-error">
-                Unable to load announcements.
-            </div>`;
-
+            '<div class="teacher-error">Unable to load announcements. Please refresh the page.</div>';
     }
-
 }
 
 // ==========================================
