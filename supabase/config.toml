@@ -1,0 +1,6 @@
+# Supabase CLI function deployment settings.
+# parent-login must accept unauthenticated requests because it performs the
+# parent sign-in itself. The function validates the identifier/password and
+# returns only the Supabase Auth session after successful authentication.
+[functions.parent-login]
+verify_jwt = false
