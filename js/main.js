@@ -23794,164 +23794,124 @@ let parentTeacherSubjects = [];
 
 async function loadParentTeacherDirectory(studentId) {
 
-    const teacherSelect = document.getElementById(
-        "parentContactTeacher"
-    );
-
-    const subjectSelect = document.getElementById(
-        "parentContactSubject"
-    );
+    const teacherSelect = document.getElementById("parentContactTeacher");
+    const subjectSelect = document.getElementById("parentContactSubject");
 
     if (!teacherSelect || !subjectSelect) return;
 
-    teacherSelect.innerHTML =
-        '<option value="">Loading teachers...</option>';
-
-    subjectSelect.innerHTML =
-        '<option value="">Select a teacher first</option>';
+    teacherSelect.innerHTML = '<option value="">Loading teachers...</option>';
+    subjectSelect.innerHTML = '<option value="">Select a teacher first</option>';
 
     try {
-
-        // GET SUBJECTS BELONGING TO THIS STUDENT
-
-        const { data: studentSubjects, error: studentSubjectsError } =
-            await supabaseClient
-                .from("student_subjects")
-                .select(`
-                    subject_id,
-                    subjects (
-                        id,
-                        name,
-                        code
-                    )
-                `)
-                .eq("student_id", studentId);
+        const {
+            data: studentSubjects,
+            error: studentSubjectsError
+        } = await supabaseClient
+            .from("student_subjects")
+            .select("subject_id")
+            .eq("student_id", studentId);
 
         if (studentSubjectsError) throw studentSubjectsError;
 
-        const subjects = studentSubjects || [];
+        const subjectIds = [...new Set(
+            (studentSubjects || []).map(item => item.subject_id).filter(Boolean)
+        )];
 
-        const subjectIds = [
-            ...new Set(
-                subjects.map(item => item.subject_id).filter(Boolean)
-            )
-        ];
-
-        if (subjectIds.length === 0) {
-
-            teacherSelect.innerHTML =
-                '<option value="">No teachers available</option>';
-
-            subjectSelect.innerHTML =
-                '<option value="">No subjects available</option>';
-
+        if (!subjectIds.length) {
+            teacherSelect.innerHTML = '<option value="">No teachers available</option>';
+            subjectSelect.innerHTML = '<option value="">No subjects available</option>';
             parentTeacherDirectory = [];
             parentTeacherSubjects = [];
-
             return;
         }
 
+        // Resolve subject details separately to avoid ambiguous composite FKs.
+        const {
+            data: subjects,
+            error: subjectsError
+        } = await supabaseClient
+            .from("subjects")
+            .select("id, name, code")
+            .in("id", subjectIds);
 
-        // GET TEACHERS ASSIGNED TO THESE SUBJECTS
+        if (subjectsError) throw subjectsError;
 
-        const { data: teacherAssignments, error: assignmentsError } =
-            await supabaseClient
-                .from("teacher_subjects")
-                .select("teacher_id, subject_id")
-                .in("subject_id", subjectIds);
+        const subjectsById = new Map(
+            (subjects || []).map(subject => [subject.id, subject])
+        );
+
+        const {
+            data: teacherAssignments,
+            error: assignmentsError
+        } = await supabaseClient
+            .from("teacher_subjects")
+            .select("teacher_id, subject_id")
+            .in("subject_id", subjectIds);
 
         if (assignmentsError) throw assignmentsError;
 
         const assignments = teacherAssignments || [];
+        const teacherIds = [...new Set(
+            assignments.map(item => item.teacher_id).filter(Boolean)
+        )];
 
-        const teacherIds = [
-            ...new Set(
-                assignments.map(item => item.teacher_id).filter(Boolean)
-            )
-        ];
-
-        if (teacherIds.length === 0) {
-
-            teacherSelect.innerHTML =
-                '<option value="">No teachers assigned yet</option>';
-
-            subjectSelect.innerHTML =
-                '<option value="">No subjects available</option>';
-
+        if (!teacherIds.length) {
+            teacherSelect.innerHTML = '<option value="">No teachers assigned yet</option>';
+            subjectSelect.innerHTML = '<option value="">No subjects available</option>';
             parentTeacherDirectory = [];
             parentTeacherSubjects = [];
-
             return;
         }
 
-
-        // GET TEACHER DETAILS
-
-        const { data: teachers, error: teachersError } =
-            await supabaseClient
-                .from("teachers")
-                .select("id, full_name, email")
-                .in("id", teacherIds)
-                .order("full_name", { ascending: true });
+        const {
+            data: teachers,
+            error: teachersError
+        } = await supabaseClient
+            .from("teachers")
+            .select("id, full_name, email, is_active")
+            .in("id", teacherIds)
+            .order("full_name", { ascending: true });
 
         if (teachersError) throw teachersError;
 
+        parentTeacherDirectory = (teachers || []).filter(
+            teacher => teacher.is_active !== false
+        );
 
-        // STORE THE DIRECTORY
+        const activeTeacherIds = new Set(
+            parentTeacherDirectory.map(teacher => teacher.id)
+        );
 
-        parentTeacherDirectory = teachers || [];
+        parentTeacherSubjects = assignments
+            .filter(assignment => activeTeacherIds.has(assignment.teacher_id))
+            .map(assignment => {
+                const subject = subjectsById.get(assignment.subject_id);
 
-        parentTeacherSubjects = assignments.map(assignment => {
-
-            const subjectRecord = subjects.find(
-                item => item.subject_id === assignment.subject_id
-            );
-
-            const subject = Array.isArray(subjectRecord?.subjects)
-                ? subjectRecord.subjects[0]
-                : subjectRecord?.subjects;
-
-            return {
-                teacher_id: assignment.teacher_id,
-                subject_id: assignment.subject_id,
-                subject_name: subject?.name || "Subject",
-                subject_code: subject?.code || ""
-            };
-
-        });
-
-
-        // POPULATE TEACHER SELECT
+                return {
+                    teacher_id: assignment.teacher_id,
+                    subject_id: assignment.subject_id,
+                    subject_name: subject?.name || "Subject",
+                    subject_code: subject?.code || ""
+                };
+            });
 
         teacherSelect.innerHTML =
             '<option value="">Choose a teacher</option>';
 
         parentTeacherDirectory.forEach(teacher => {
-
             const option = document.createElement("option");
-
             option.value = teacher.id;
             option.textContent = teacher.full_name || "Teacher";
-
             teacherSelect.appendChild(option);
-
         });
-
-
-        // RESET SUBJECT SELECT
 
         subjectSelect.innerHTML =
             '<option value="">Choose a teacher first</option>';
 
-
-        // FILTER SUBJECTS WHEN TEACHER CHANGES
-
         if (!teacherSelect.dataset.communicationInitialized) {
-
             teacherSelect.dataset.communicationInitialized = "true";
 
             teacherSelect.addEventListener("change", () => {
-
                 const teacherId = teacherSelect.value;
 
                 subjectSelect.innerHTML =
@@ -23959,50 +23919,33 @@ async function loadParentTeacherDirectory(studentId) {
 
                 if (!teacherId) return;
 
-                const teacherSubjects = parentTeacherSubjects.filter(
+                const availableSubjects = parentTeacherSubjects.filter(
                     item => item.teacher_id === teacherId
                 );
 
-                teacherSubjects.forEach(item => {
-
+                availableSubjects.forEach(item => {
                     const option = document.createElement("option");
-
                     option.value = item.subject_id;
-
                     option.textContent = item.subject_code
-                        ? `${item.subject_name} (${item.subject_code})`
+                        ? item.subject_name + " (" + item.subject_code + ")"
                         : item.subject_name;
-
                     subjectSelect.appendChild(option);
-
                 });
 
-                if (teacherSubjects.length === 0) {
-
+                if (!availableSubjects.length) {
                     subjectSelect.innerHTML =
                         '<option value="">No subjects found</option>';
-
                 }
-
             });
-
         }
 
     } catch (error) {
-
-        console.error(
-            "PARENT TEACHER DIRECTORY ERROR:",
-            error
-        );
-
+        console.error("PARENT TEACHER DIRECTORY ERROR:", error);
         teacherSelect.innerHTML =
             '<option value="">Unable to load teachers</option>';
-
         subjectSelect.innerHTML =
             '<option value="">Unavailable</option>';
-
     }
-
 }
 
 
@@ -24012,21 +23955,23 @@ async function loadParentTeacherDirectory(studentId) {
 
 async function loadParentTeacherMessages(studentId) {
 
-    const container = document.getElementById(
-        "parentTeacherMessagesList"
-    );
+    const container =
+        document.getElementById("parentTeacherMessagesList");
 
     if (!container) return;
 
-    container.innerHTML =
-        "<p>Loading communication history...</p>";
+    container.innerHTML = "<p>Loading communication history...</p>";
 
     try {
-
-        const { data, error } = await supabaseClient
+        const {
+            data: messages,
+            error: messagesError
+        } = await supabaseClient
             .from("parent_teacher_messages")
             .select(`
                 id,
+                teacher_id,
+                subject_id,
                 request_type,
                 message,
                 preferred_meeting_date,
@@ -24034,132 +23979,134 @@ async function loadParentTeacherMessages(studentId) {
                 status,
                 teacher_response,
                 response_at,
-                created_at,
-                teachers (
-                    full_name
-                ),
-                subjects (
-                    name
-                )
+                created_at
             `)
             .eq("student_id", studentId)
             .order("created_at", { ascending: false });
 
-        if (error) throw error;
+        if (messagesError) throw messagesError;
 
-        const messages = data || [];
+        const records = messages || [];
 
-        container.innerHTML = "";
-
-        if (messages.length === 0) {
-
+        if (!records.length) {
+            container.innerHTML = "";
             const empty = document.createElement("p");
-
             empty.className = "parent-loading";
-
             empty.textContent =
                 "You have not sent any messages or meeting requests for this child yet.";
-
             container.appendChild(empty);
-
             return;
         }
 
+        const teacherIds = [...new Set(
+            records.map(record => record.teacher_id).filter(Boolean)
+        )];
 
-        // DISPLAY EACH COMMUNICATION
+        const subjectIds = [...new Set(
+            records.map(record => record.subject_id).filter(Boolean)
+        )];
 
-        messages.forEach(record => {
+        let teachersById = new Map();
+        let subjectsById = new Map();
 
+        if (teacherIds.length) {
+            const {
+                data: teachers,
+                error: teachersError
+            } = await supabaseClient
+                .from("teachers")
+                .select("id, full_name")
+                .in("id", teacherIds);
+
+            if (teachersError) {
+                console.warn("Parent message teacher names unavailable:", teachersError);
+            } else {
+                teachersById = new Map(
+                    (teachers || []).map(teacher => [teacher.id, teacher])
+                );
+            }
+        }
+
+        if (subjectIds.length) {
+            const {
+                data: subjects,
+                error: subjectsError
+            } = await supabaseClient
+                .from("subjects")
+                .select("id, name")
+                .in("id", subjectIds);
+
+            if (subjectsError) {
+                console.warn("Parent message subject names unavailable:", subjectsError);
+            } else {
+                subjectsById = new Map(
+                    (subjects || []).map(subject => [subject.id, subject])
+                );
+            }
+        }
+
+        container.innerHTML = "";
+
+        records.forEach(record => {
             const card = document.createElement("div");
-
             card.className = "parent-teacher-message-card";
 
-
-            // HEADER
-
             const header = document.createElement("div");
-
             header.className = "parent-teacher-message-header";
 
             const heading = document.createElement("h4");
-
             heading.textContent =
                 record.request_type === "meeting"
                     ? "Meeting Request"
                     : "Message to Teacher";
 
+            const statusValue =
+                String(record.status || "pending").toLowerCase();
+
             const status = document.createElement("span");
-
-            const statusValue = String(
-                record.status || "pending"
-            ).toLowerCase();
-
             status.className =
-                `parent-communication-status status-${statusValue}`;
-
+                "parent-communication-status status-" +
+                statusValue.replace(/[^a-z0-9_-]/g, "");
             status.textContent =
-                statusValue.charAt(0).toUpperCase() +
-                statusValue.slice(1);
+                statusValue.charAt(0).toUpperCase() + statusValue.slice(1);
 
             header.appendChild(heading);
             header.appendChild(status);
-
             card.appendChild(header);
 
-
-            // TEACHER AND SUBJECT
-
             const teacher = document.createElement("p");
-
             teacher.textContent =
                 "Teacher: " +
-                (record.teachers?.full_name || "Teacher");
-
+                (teachersById.get(record.teacher_id)?.full_name || "Teacher");
             card.appendChild(teacher);
 
-            if (record.subjects?.name) {
-
+            const subjectName = subjectsById.get(record.subject_id)?.name;
+            if (subjectName) {
                 const subject = document.createElement("p");
-
-                subject.textContent =
-                    "Subject: " + record.subjects.name;
-
+                subject.textContent = "Subject: " + subjectName;
                 card.appendChild(subject);
-
             }
 
-
-            // MESSAGE
-
-            const message = document.createElement("div");
-
-            message.className = "parent-teacher-message-content";
+            const messageSection = document.createElement("div");
+            messageSection.className = "parent-teacher-message-content";
 
             const messageHeading = document.createElement("strong");
-
             messageHeading.textContent = "Your message";
 
             const messageText = document.createElement("p");
+            messageText.textContent = record.message || "";
 
-            messageText.textContent = record.message;
-
-            message.appendChild(messageHeading);
-            message.appendChild(messageText);
-
-            card.appendChild(message);
-
-
-            // MEETING DETAILS
+            messageSection.appendChild(messageHeading);
+            messageSection.appendChild(messageText);
+            card.appendChild(messageSection);
 
             if (
                 record.request_type === "meeting" &&
                 record.preferred_meeting_date
             ) {
-
                 const meetingDetails = document.createElement("p");
-
                 const meetingDate = new Date(
-                    record.preferred_meeting_date + "T00:00:00"
+                    record.preferred_meeting_date + "T12:00:00"
                 ).toLocaleDateString("en-KE", {
                     day: "numeric",
                     month: "long",
@@ -24176,74 +24123,50 @@ async function loadParentTeacherMessages(studentId) {
                     );
 
                 card.appendChild(meetingDetails);
-
             }
 
-
-            // TEACHER RESPONSE
-
             const responseSection = document.createElement("div");
-
-            responseSection.className =
-                "parent-teacher-response-section";
+            responseSection.className = "parent-teacher-response-section";
 
             const responseHeading = document.createElement("strong");
-
             responseHeading.textContent = "Teacher's Response";
 
-            responseSection.appendChild(responseHeading);
-
             const responseText = document.createElement("p");
-
             responseText.textContent =
-                record.teacher_response ||
-                "Your teacher has not responded yet.";
+                record.teacher_response || "Your teacher has not responded yet.";
 
+            responseSection.appendChild(responseHeading);
             responseSection.appendChild(responseText);
 
             if (record.response_at) {
-
                 const responseDate = document.createElement("small");
-
                 responseDate.textContent =
                     "Responded: " +
                     new Date(record.response_at).toLocaleString("en-KE");
-
                 responseSection.appendChild(responseDate);
-
             }
 
             card.appendChild(responseSection);
 
-
-            // SUBMISSION DATE
-
             const submitted = document.createElement("small");
-
             submitted.className = "parent-teacher-submitted-date";
-
             submitted.textContent =
                 "Submitted: " +
-                new Date(record.created_at).toLocaleString("en-KE");
+                (
+                    record.created_at
+                        ? new Date(record.created_at).toLocaleString("en-KE")
+                        : "Date unavailable"
+                );
 
             card.appendChild(submitted);
-
             container.appendChild(card);
-
         });
 
     } catch (error) {
-
-        console.error(
-            "PARENT COMMUNICATION HISTORY ERROR:",
-            error
-        );
-
-        container.innerHTML =
-            "<p>Unable to load communication history.</p>";
-
+        console.error("PARENT COMMUNICATION HISTORY ERROR:", error);
+        container.textContent =
+            "Unable to load communication history. Please refresh the page.";
     }
-
 }
 
 
