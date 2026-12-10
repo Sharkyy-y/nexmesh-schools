@@ -682,9 +682,18 @@ async function loadStudentDashboard() {
     // ======================================
 
     const now = new Date();
-    const schoolTimeZone =
+    let schoolTimeZone =
         studentSchool?.timezone ||
         Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    try {
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: schoolTimeZone
+        }).format(now);
+    } catch (_) {
+        schoolTimeZone =
+            Intl.DateTimeFormat().resolvedOptions().timeZone;
+    }
 
     const schoolDateParts =
         new Intl.DateTimeFormat("en-CA", {
@@ -701,9 +710,6 @@ async function loadStudentDashboard() {
         datePart("year") + "-" +
         datePart("month") + "-" +
         datePart("day");
-
-    // Use the school's local date for due-date and event comparisons.
-    const today = new Date(todayString + "T12:00:00");
 
     const schoolHour = Number(
         new Intl.DateTimeFormat("en-GB", {
@@ -724,17 +730,6 @@ async function loadStudentDashboard() {
                     ? "Good afternoon,"
                     : "Good evening,";
     }
-
-
-    const dayNames = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday"
-    ];
 
 
     const todayName =
@@ -1347,7 +1342,7 @@ async function loadStudentDashboard() {
 
 
                         const todayForDueDate =
-                            new Date();
+                            new Date(todayString + "T12:00:00");
 
 
                         todayForDueDate.setHours(
