@@ -55,7 +55,7 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
     if (schoolId) {
         const { data: school, error } = await supabaseClient
             .from("schools")
-            .select("timezone, locale, currency_code")
+            .select("school_name, timezone, locale, currency_code")
             .eq("id", schoolId)
             .maybeSingle();
 
@@ -86,6 +86,9 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
 
     return {
         timeZone,
+        schoolName: school?.school_name || "",
+        locale: school?.locale || "en-KE",
+        currencyCode: school?.currency_code || "KES",
         today: value("year") + "-" + value("month") + "-" + value("day")
     };
 }
@@ -18365,6 +18368,15 @@ async function initialiseParentDashboard() {
             await nexmeshGetSchoolTimeContext(profile.school_id);
 
         parentSchoolTimeZone = parentSchoolTime.timeZone;
+
+        if (parentSchoolTime.schoolName) {
+            document.querySelectorAll(".parent-school-name").forEach(element => {
+                element.textContent = parentSchoolTime.schoolName;
+            });
+
+            document.title =
+                "Parent Portal | " + parentSchoolTime.schoolName;
+        }
 
         setText(
             "parentTodayDate",
