@@ -16337,3 +16337,126 @@ body.student-portal .stat-card {
         padding: 16px;
     }
 }
+
+
+/* ==========================================
+   TEACHER ASSIGNMENT SUBMISSION REVIEW
+   ========================================== */
+
+.teacher-assignment-review-button {
+    border: 1px solid #b7e4ca;
+    padding: 9px 15px;
+    border-radius: 9px;
+    background: #ecfdf3;
+    color: #166534;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.teacher-assignment-review-button:hover {
+    background: #dcfce7;
+    border-color: #86d8a9;
+}
+
+.teacher-assignment-submissions {
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid #e3eee7;
+    border-radius: 12px;
+    background: #fbfefc;
+}
+
+.teacher-submission-item {
+    padding: 13px 0;
+    border-bottom: 1px solid #e8f0eb;
+}
+
+.teacher-submission-item:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.teacher-submission-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.teacher-submission-heading strong {
+    color: #1f2937;
+    font-size: 13px;
+}
+
+.teacher-submission-status {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: #e8f7ee;
+    color: #166534;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: capitalize;
+}
+
+.teacher-submission-item > p {
+    margin: 7px 0 0;
+    color: #64748b;
+    font-size: 11px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.teacher-submission-item .teacher-submission-text {
+    padding: 10px 12px;
+    border-left: 3px solid #86d8a9;
+    border-radius: 4px;
+    background: #f1f8f4;
+    color: #334155;
+    white-space: pre-wrap;
+}
+
+.teacher-submission-file-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid #d6e9dd;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #166534;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.teacher-submission-file-button:hover {
+    background: #effaf3;
+}
+
+.teacher-submission-file-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+@media (max-width: 600px) {
+    .teacher-assignment-actions {
+        flex-wrap: wrap;
+        justify-content: stretch;
+    }
+
+    .teacher-assignment-review-button,
+    .teacher-assignment-edit-button,
+    .teacher-assignment-delete-button {
+        flex: 1 1 auto;
+    }
+
+    .teacher-submission-heading {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 6px;
+    }
+}
