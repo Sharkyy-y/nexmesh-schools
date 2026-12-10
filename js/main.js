@@ -871,33 +871,18 @@ async function loadStudentDashboard() {
         let totalScore = 0;
         let totalMaxScore = 0;
 
-
-        (grades || []).forEach(
-            function (grade) {
-
-                totalScore +=
-                    Number(grade.score) || 0;
-
-                totalMaxScore +=
-                    Number(grade.max_score) || 0;
-            }
-        );
-
-
-        let average = 0;
-
-
-        if (totalMaxScore > 0) {
-
-            average =
-                (totalScore / totalMaxScore) * 100;
-        }
-
+        (grades || []).forEach(grade => {
+            totalScore += Number(grade.score) || 0;
+            totalMaxScore += Number(grade.max_score) || 0;
+        });
 
         if (academicAverage) {
-
-            academicAverage.textContent =
-                Math.round(average) + "%";
+            if (!grades?.length || totalMaxScore <= 0) {
+                academicAverage.textContent = "No grades yet";
+            } else {
+                const average = (totalScore / totalMaxScore) * 100;
+                academicAverage.textContent = Math.round(average) + "%";
+            }
         }
     }
 
@@ -1066,47 +1051,24 @@ async function loadStudentDashboard() {
             attendance || [];
 
 
-        const totalDays =
-            records.length;
-
-
-        const presentDays =
-            records.filter(
-                function (record) {
-
-                    return record.status === "present";
-                }
-            ).length;
-
-
-        const lateDays =
-            records.filter(
-                function (record) {
-
-                    return record.status === "late";
-                }
-            ).length;
-
-
-        let attendancePercentage = 0;
-
-
-        if (totalDays > 0) {
-
-            attendancePercentage =
-                (
-                    (presentDays + lateDays) /
-                    totalDays
-                ) * 100;
-        }
-
+        const totalDays = records.length;
+        const presentDays = records.filter(
+            record => record.status === "present"
+        ).length;
+        const lateDays = records.filter(
+            record => record.status === "late"
+        ).length;
 
         if (attendanceElement) {
+            if (totalDays === 0) {
+                attendanceElement.textContent = "No records";
+            } else {
+                const attendancePercentage =
+                    ((presentDays + lateDays) / totalDays) * 100;
 
-            attendanceElement.textContent =
-                Math.round(
-                    attendancePercentage
-                ) + "%";
+                attendanceElement.textContent =
+                    Math.round(attendancePercentage) + "%";
+            }
         }
     }
 
@@ -1747,58 +1709,48 @@ async function loadStudentDashboard() {
     // ======================================
 
     const conductStatus =
-        document.getElementById(
-            "conductStatus"
-        );
-
+        document.getElementById("conductStatus");
 
     if (conductStatus) {
-
         const {
-            data: conduct,
-            error: conductError
+            data: conductRecords,
+            error: conductRecordsError
         } = await supabaseClient
-            .from("conduct")
-            .select("*")
-            .eq(
-                "student_id",
-                student.id
-            )
-            .order(
-                "created_at",
-                {
-                    ascending: false
-                }
-            )
-            .limit(1);
+            .from("conduct_records")
+            .select("type, points")
+            .eq("student_id", student.id);
 
-
-        if (
-            !conductError &&
-            conduct &&
-            conduct.length > 0
-        ) {
-
-            const latestConduct =
-                conduct[0];
-
-
-            conductStatus.textContent =
-                latestConduct.status ||
-                latestConduct.conduct_status ||
-                latestConduct.rating ||
-                "Recorded";
-
+        if (conductRecordsError) {
+            console.error("Student conduct summary error:", conductRecordsError);
+            conductStatus.textContent = "Unavailable";
+        } else if (!conductRecords || conductRecords.length === 0) {
+            conductStatus.textContent = "No record";
         } else {
+            const positivePoints = conductRecords
+                .filter(record => record.type === "positive")
+                .reduce((total, record) => total + (Number(record.points) || 0), 0);
 
-            // Don't break the dashboard if the
-            // conduct table has different columns
-            // or no record exists yet.
+            const negativePoints = conductRecords
+                .filter(record => record.type === "negative")
+                .reduce((total, record) => total + (Number(record.points) || 0), 0);
 
-            conductStatus.textContent =
-                "No record";
+            const totalPoints = positivePoints + negativePoints;
+
+            if (totalPoints <= 0) {
+                conductStatus.textContent = "Recorded";
+            } else {
+                const percentage = Math.round((positivePoints / totalPoints) * 100);
+
+                conductStatus.textContent =
+                    percentage > 70
+                        ? "Excellent"
+                        : percentage > 50
+                            ? "Good"
+                            : percentage > 30
+                                ? "Developing"
+                                : "Needs attention";
+            }
         }
-
     }
 
 
