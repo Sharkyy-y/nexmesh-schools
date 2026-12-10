@@ -435,7 +435,7 @@ if (loginForm) {
                         error: enrollmentError
                     } = await supabaseClient.auth.mfa.enroll({
                         factorType: "totp",
-                        friendlyName: "Three Rivers Administrator"
+                        friendlyName: "Nexmesh Administrator"
                     });
 
                     if (enrollmentError) {
@@ -22470,7 +22470,7 @@ feeForm?.addEventListener("submit", async function (event) {
 // GENERATE PRINTABLE FEE STATEMENT
 // ==========================================
 
-function openFeeStatementPrintView(
+async function openFeeStatementPrintView(
     student,
     statement,
     items,
@@ -22478,11 +22478,59 @@ function openFeeStatementPrintView(
     totals
 ) {
 
+    // Open synchronously from the user's click before awaiting school settings.
     const printWindow = window.open("", "_blank");
 
     if (!printWindow) {
         alert("Please allow pop-ups to print the fee statement.");
         return;
+    }
+
+    printWindow.document.open();
+    printWindow.document.write("<!doctype html><html><head><title>Preparing fee statement</title></head><body style='font-family:Arial;padding:32px'>Preparing your school's fee statement...</body></html>");
+    printWindow.document.close();
+
+    let schoolName = "Nexmesh Skools";
+    let currencyCode = "KES";
+    let locale = "en-KE";
+    let schoolTimeZone = "Africa/Nairobi";
+
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (!userError && user) {
+            const {
+                data: profile,
+                error: profileError
+            } = await supabaseClient
+                .from("profiles")
+                .select("school_id")
+                .eq("id", user.id)
+                .maybeSingle();
+
+            if (!profileError && profile?.school_id) {
+                const {
+                    data: school,
+                    error: schoolError
+                } = await supabaseClient
+                    .from("schools")
+                    .select("school_name, currency_code, locale, timezone")
+                    .eq("id", profile.school_id)
+                    .maybeSingle();
+
+                if (!schoolError && school) {
+                    schoolName = school.school_name || schoolName;
+                    currencyCode = school.currency_code || currencyCode;
+                    locale = school.locale || locale;
+                    schoolTimeZone = school.timezone || schoolTimeZone;
+                }
+            }
+        }
+    } catch (schoolLookupError) {
+        console.error("Fee statement school settings error:", schoolLookupError);
     }
 
     const escapeHTML = value =>
@@ -22494,16 +22542,28 @@ function openFeeStatementPrintView(
             "'": "&#39;"
         })[char]);
 
-    const money = amount =>
-        "KSh " + Number(amount || 0).toLocaleString("en-KE", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+    const money = amount => {
+        const numericAmount = Number(amount || 0);
+
+        try {
+            return new Intl.NumberFormat(locale, {
+                style: "currency",
+                currency: currencyCode,
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(numericAmount);
+        } catch (_) {
+            return currencyCode + " " + numericAmount.toLocaleString(locale, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+    };
 
     const formatDate = date =>
         date
-            ? new Date(date + (String(date).length === 10 ? "T00:00:00" : ""))
-                .toLocaleDateString("en-KE")
+            ? new Date(date + (String(date).length === 10 ? "T12:00:00" : ""))
+                .toLocaleDateString(locale, { timeZone: schoolTimeZone })
             : "Not specified";
 
     const chargeRows = items.map(item => `
@@ -22650,7 +22710,7 @@ function openFeeStatementPrintView(
         </button>
 
         <div class="header">
-            <h1>THREE RIVERS ACADEMY</h1>
+            <h1>${escapeHTML(schoolName)}</h1>
             <p>Official Student Fee Statement</p>
         </div>
 
@@ -22725,8 +22785,8 @@ function openFeeStatementPrintView(
         ` : ""}
 
         <p style="margin-top:35px; color:#64748b; font-size:12px;">
-            Generated on ${new Date().toLocaleDateString("en-KE")}
-            | Three Rivers Academy
+            Generated on ${new Date().toLocaleDateString(locale, { timeZone: schoolTimeZone })}
+            | ${escapeHTML(schoolName)}
         </p>
 
     </body>
