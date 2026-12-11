@@ -39,3 +39,39 @@
 .calendar-form-field textarea{min-height:90px;resize:vertical}.calendar-form-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
 @media(max-width:950px){.calendar-layout{grid-template-columns:1fr}}
 @media(max-width:750px){.calendar-page{padding:20px 14px 35px}.calendar-page-header{display:block}.calendar-page-header h1{font-size:25px}.calendar-header-actions{margin-top:15px}.calendar-panel{padding:15px;border-radius:14px}.calendar-panel-heading{align-items:flex-start;flex-direction:column}.calendar-month-controls{width:100%;justify-content:space-between}.calendar-days{gap:4px}.calendar-day{min-height:43px;border-radius:8px;font-size:13px}.calendar-weekday{font-size:10px}.calendar-form-grid{grid-template-columns:1fr}.calendar-form-field.full{grid-column:auto}.calendar-editor{padding:18px}}
+
+/* ==========================================
+   STUDENT CALENDAR — CLEAR THE FIXED SIDEBAR
+   The calendar page uses a custom main element,
+   not .main-content, so it needs its own desktop
+   sidebar offset. Mobile navigation is in normal
+   document flow and must not keep this offset.
+========================================== */
+@media (min-width: 751px) {
+    body.student-portal .dashboard-layout > .calendar-page {
+        width: calc(100% - 294px);
+        max-width: 1450px;
+        min-width: 0;
+        margin: 0 auto 0 294px;
+        box-sizing: border-box;
+    }
+}
+
+@media (max-width: 750px) {
+    body.student-portal .dashboard-layout > .calendar-page {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        margin: 0;
+        box-sizing: border-box;
+    }
+
+    body.student-portal .calendar-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    body.student-portal .calendar-panel,
+    body.student-portal .calendar-event-card {
+        min-width: 0;
+    }
+}
