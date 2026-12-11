@@ -98,84 +98,6 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
     };
 }
 
-function nexmeshAnnouncementVisibleToStudent(announcement, student) {
-    const targetRole = String(announcement?.target_role ?? "all")
-        .trim()
-        .toLowerCase();
-
-    if (targetRole && targetRole !== "all" && targetRole !== "student") {
-        return false;
-    }
-
-    const rawTargetClass = String(announcement?.target_class ?? "all").trim();
-    if (!rawTargetClass || rawTargetClass.toLowerCase() === "all") {
-        return true;
-    }
-
-    return nexmeshNormalizeClassName(rawTargetClass) ===
-        nexmeshNormalizeClassName(student?.class_name);
-}
-
-async function loadStudentSchoolBranding() {
-    const brandingElements = document.querySelectorAll(".student-school-name");
-    if (!brandingElements.length) return;
-
-    try {
-        const {
-            data: { user },
-            error: userError
-        } = await supabaseClient.auth.getUser();
-
-        if (userError || !user) return;
-
-        const {
-            data: profile,
-            error: profileError
-        } = await supabaseClient
-            .from("profiles")
-            .select("school_id, role, is_active")
-            .eq("id", user.id)
-            .maybeSingle();
-
-        if (
-            profileError ||
-            !profile ||
-            profile.is_active !== true ||
-            !profile.school_id ||
-            profile.role !== "student"
-        ) {
-            return;
-        }
-
-        const {
-            data: school,
-            error: schoolError
-        } = await supabaseClient
-            .from("schools")
-            .select("school_name")
-            .eq("id", profile.school_id)
-            .maybeSingle();
-
-        if (schoolError || !school?.school_name) {
-            return;
-        }
-
-        brandingElements.forEach(element => {
-            element.textContent = school.school_name;
-        });
-
-        const pageTitle = document.title
-            .replace(/\s\|\sNexmesh Skools$/i, "")
-            .trim();
-
-        if (pageTitle) {
-            document.title = pageTitle + " | " + school.school_name;
-        }
-    } catch (error) {
-        console.warn("Student school branding could not be loaded:", error);
-    }
-}
-
 function nexmeshStudentPhotoStoragePath(value) {
     const rawValue = String(value ?? "").trim();
     if (!rawValue) return "";
@@ -727,42 +649,6 @@ async function loadStudentDashboard() {
 
     console.log("Student:", student);
 
-    // ======================================
-    // SCHOOL CONTEXT
-    // ======================================
-
-    let studentSchool = null;
-
-    if (student.school_id) {
-        const {
-            data: school,
-            error: schoolError
-        } = await supabaseClient
-            .from("schools")
-            .select("school_name, academic_year, timezone, locale")
-            .eq("id", student.school_id)
-            .maybeSingle();
-
-        if (schoolError) {
-            console.error("Student school details error:", schoolError);
-        } else {
-            studentSchool = school;
-        }
-    }
-
-    const schoolName =
-        studentSchool?.school_name || "Nexmesh Skools";
-
-    const schoolNameElement =
-        document.getElementById("studentSchoolName");
-
-    if (schoolNameElement) {
-        schoolNameElement.textContent = schoolName;
-    }
-
-    document.title =
-        "Student Dashboard | " + schoolName;
-
 
     // ======================================
     // STUDENT NAME
@@ -800,88 +686,38 @@ async function loadStudentDashboard() {
                 : "S";
     }
 
-    const studentIdentityMeta =
-        document.getElementById("studentIdentityMeta");
-
-    if (studentIdentityMeta) {
-        const identityParts = [
-            student.class_name || "Class not set",
-            student.admission_number || "No admission number"
-        ];
-        studentIdentityMeta.textContent =
-            identityParts.join(" • ");
-    }
-
 
     // ======================================
     // CURRENT DATE
     // ======================================
 
-    const now = new Date();
-    let schoolTimeZone =
-        studentSchool?.timezone ||
-        Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const today = new Date();
 
-    try {
-        new Intl.DateTimeFormat("en-US", {
-            timeZone: schoolTimeZone
-        }).format(now);
-    } catch (_) {
-        schoolTimeZone =
-            Intl.DateTimeFormat().resolvedOptions().timeZone;
-    }
 
-    const schoolDateParts =
-        new Intl.DateTimeFormat("en-CA", {
-            timeZone: schoolTimeZone,
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit"
-        }).formatToParts(now);
-
-    const datePart = type =>
-        schoolDateParts.find(part => part.type === type)?.value || "";
-
-    const todayString =
-        datePart("year") + "-" +
-        datePart("month") + "-" +
-        datePart("day");
-
-    const schoolHour = Number(
-        new Intl.DateTimeFormat("en-GB", {
-            timeZone: schoolTimeZone,
-            hour: "2-digit",
-            hourCycle: "h23"
-        }).format(now)
-    );
-
-    const greetingElement =
-        document.getElementById("studentGreetingText");
-
-    if (greetingElement) {
-        greetingElement.textContent =
-            schoolHour < 12
-                ? "Good morning,"
-                : schoolHour < 18
-                    ? "Good afternoon,"
-                    : "Good evening,";
-    }
+    const dayNames = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+    ];
 
 
     const todayName =
-        new Intl.DateTimeFormat("en-US", {
-            timeZone: schoolTimeZone,
-            weekday: "long"
-        }).format(now);
+        dayNames[today.getDay()];
 
 
     const formattedDate =
-        new Intl.DateTimeFormat("en-GB", {
-            timeZone: schoolTimeZone,
-            day: "numeric",
-            month: "long",
-            year: "numeric"
-        }).format(now);
+        today.toLocaleDateString(
+            "en-GB",
+            {
+                day: "numeric",
+                month: "long",
+                year: "numeric"
+            }
+        );
 
 
     const dashboardDay =
@@ -928,7 +764,7 @@ async function loadStudentDashboard() {
         error: gradesError
     } = await supabaseClient
         .from("grades")
-        .select("score, max_score, subject_id")
+        .select("score, max_score")
         .eq("student_id", student.id);
 
 
@@ -947,144 +783,33 @@ async function loadStudentDashboard() {
         let totalScore = 0;
         let totalMaxScore = 0;
 
-        (grades || []).forEach(grade => {
-            totalScore += Number(grade.score) || 0;
-            totalMaxScore += Number(grade.max_score) || 0;
-        });
+
+        (grades || []).forEach(
+            function (grade) {
+
+                totalScore +=
+                    Number(grade.score) || 0;
+
+                totalMaxScore +=
+                    Number(grade.max_score) || 0;
+            }
+        );
+
+
+        let average = 0;
+
+
+        if (totalMaxScore > 0) {
+
+            average =
+                (totalScore / totalMaxScore) * 100;
+        }
+
 
         if (academicAverage) {
-            if (!grades?.length || totalMaxScore <= 0) {
-                academicAverage.textContent = "No grades yet";
-            } else {
-                const average = (totalScore / totalMaxScore) * 100;
-                academicAverage.textContent = Math.round(average) + "%";
-            }
-        }
-    }
 
-    // ======================================
-    // SUBJECTS AND SUBJECT PROGRESS
-    // ======================================
-
-    const subjectContainer =
-        document.getElementById("studentSubjectsContainer");
-
-    const subjectSummary =
-        document.getElementById("studentSubjectsSummary");
-
-    const subjectCountElement =
-        document.getElementById("studentSubjectCount");
-
-    if (subjectContainer) {
-        const {
-            data: enrolments,
-            error: enrolmentError
-        } = await supabaseClient
-            .from("student_subjects")
-            .select("subject_id")
-            .eq("student_id", student.id);
-
-        if (enrolmentError) {
-            console.error("Student subjects error:", enrolmentError);
-            subjectContainer.innerHTML =
-                '<p class="student-dashboard-empty">Your subjects could not be loaded.</p>';
-            if (subjectCountElement) subjectCountElement.textContent = "—";
-        } else {
-            const subjectIds = [...new Set(
-                (enrolments || []).map(row => row.subject_id).filter(Boolean)
-            )];
-
-            if (subjectCountElement) {
-                subjectCountElement.textContent = subjectIds.length;
-            }
-
-            if (subjectSummary) {
-                subjectSummary.textContent =
-                    subjectIds.length === 1
-                        ? "1 enrolled subject"
-                        : subjectIds.length + " enrolled subjects";
-            }
-
-            if (!subjectIds.length) {
-                subjectContainer.innerHTML =
-                    '<p class="student-dashboard-empty">No subjects have been assigned to your profile yet.</p>';
-            } else {
-                const {
-                    data: subjects,
-                    error: subjectsError
-                } = await supabaseClient
-                    .from("subjects")
-                    .select("id, name, code")
-                    .in("id", subjectIds)
-                    .order("name", { ascending: true });
-
-                if (subjectsError) {
-                    console.error("Subject details error:", subjectsError);
-                    subjectContainer.innerHTML =
-                        '<p class="student-dashboard-empty">Your subject details are temporarily unavailable.</p>';
-                } else {
-                    const gradeTotals = new Map();
-
-                    (grades || []).forEach(grade => {
-                        if (!grade.subject_id) return;
-                        const current = gradeTotals.get(grade.subject_id) || {
-                            score: 0,
-                            maximum: 0
-                        };
-                        current.score += Number(grade.score) || 0;
-                        current.maximum += Number(grade.max_score) || 0;
-                        gradeTotals.set(grade.subject_id, current);
-                    });
-
-                    subjectContainer.innerHTML = "";
-
-                    (subjects || []).forEach(subject => {
-                        const totals = gradeTotals.get(subject.id);
-                        const percentage =
-                            totals && totals.maximum > 0
-                                ? Math.max(0, Math.min(100, (totals.score / totals.maximum) * 100))
-                                : null;
-
-                        const row = document.createElement("div");
-                        row.className = "student-subject-row";
-
-                        const main = document.createElement("div");
-                        main.className = "student-subject-main";
-
-                        const name = document.createElement("span");
-                        name.className = "student-subject-name";
-                        name.textContent = subject.name || "Subject";
-
-                        const code = document.createElement("span");
-                        code.className = "student-subject-code";
-                        code.textContent = subject.code || "Enrolled subject";
-
-                        main.appendChild(name);
-                        main.appendChild(code);
-
-                        const score = document.createElement("span");
-                        score.className = "student-subject-score";
-                        score.textContent =
-                            percentage === null
-                                ? "No grade yet"
-                                : Math.round(percentage) + "%";
-
-                        row.appendChild(main);
-                        row.appendChild(score);
-
-                        const track = document.createElement("div");
-                        track.className = "student-subject-progress";
-
-                        const fill = document.createElement("span");
-                        fill.style.width =
-                            percentage === null ? "0%" : percentage + "%";
-
-                        track.appendChild(fill);
-                        row.appendChild(track);
-                        subjectContainer.appendChild(row);
-                    });
-                }
-            }
+            academicAverage.textContent =
+                Math.round(average) + "%";
         }
     }
 
@@ -1127,24 +852,47 @@ async function loadStudentDashboard() {
             attendance || [];
 
 
-        const totalDays = records.length;
-        const presentDays = records.filter(
-            record => record.status === "present"
-        ).length;
-        const lateDays = records.filter(
-            record => record.status === "late"
-        ).length;
+        const totalDays =
+            records.length;
+
+
+        const presentDays =
+            records.filter(
+                function (record) {
+
+                    return record.status === "present";
+                }
+            ).length;
+
+
+        const lateDays =
+            records.filter(
+                function (record) {
+
+                    return record.status === "late";
+                }
+            ).length;
+
+
+        let attendancePercentage = 0;
+
+
+        if (totalDays > 0) {
+
+            attendancePercentage =
+                (
+                    (presentDays + lateDays) /
+                    totalDays
+                ) * 100;
+        }
+
 
         if (attendanceElement) {
-            if (totalDays === 0) {
-                attendanceElement.textContent = "No records";
-            } else {
-                const attendancePercentage =
-                    ((presentDays + lateDays) / totalDays) * 100;
 
-                attendanceElement.textContent =
-                    Math.round(attendancePercentage) + "%";
-            }
+            attendanceElement.textContent =
+                Math.round(
+                    attendancePercentage
+                ) + "%";
         }
     }
 
@@ -1171,9 +919,14 @@ async function loadStudentDashboard() {
                 end_time,
                 teacher_name,
                 room,
-                subject_id,
-                class_name
+                subjects (
+                    name
+                )
             `)
+            .eq(
+                "class_name",
+                student.class_name
+            )
             .eq(
                 "day_of_week",
                 todayName
@@ -1185,38 +938,6 @@ async function loadStudentDashboard() {
                 }
             );
 
-
-        const visibleTodayTimetable = (timetable || []).filter(
-            lesson =>
-                nexmeshNormalizeClassName(lesson.class_name) ===
-                nexmeshNormalizeClassName(student.class_name)
-        );
-
-        if (!timetableError && visibleTodayTimetable.length) {
-            const subjectIds = [...new Set(
-                visibleTodayTimetable.map(lesson => lesson.subject_id).filter(Boolean)
-            )];
-
-            if (subjectIds.length) {
-                const { data: subjects, error: subjectsError } =
-                    await supabaseClient
-                        .from("subjects")
-                        .select("id, name")
-                        .in("id", subjectIds);
-
-                if (subjectsError) {
-                    console.warn("Today's timetable subject names unavailable:", subjectsError);
-                } else {
-                    const subjectMap = new Map(
-                        (subjects || []).map(subject => [subject.id, subject])
-                    );
-
-                    visibleTodayTimetable.forEach(lesson => {
-                        lesson.subjects = subjectMap.get(lesson.subject_id) || null;
-                    });
-                }
-            }
-        }
 
         if (timetableError) {
 
@@ -1232,7 +953,8 @@ async function loadStudentDashboard() {
             `;
 
         } else if (
-            visibleTodayTimetable.length === 0
+            !timetable ||
+            timetable.length === 0
         ) {
 
             timetableContainer.innerHTML = `
@@ -1246,7 +968,7 @@ async function loadStudentDashboard() {
             timetableContainer.innerHTML = "";
 
 
-            visibleTodayTimetable.forEach(
+            timetable.forEach(
                 function (lesson) {
 
                     const lessonElement =
@@ -1339,7 +1061,15 @@ async function loadStudentDashboard() {
 
     if (assignmentsContainer) {
 
-        const {
+        const todayISO =
+            today.toISOString()
+                .split("T")[0];
+
+
+        const todayString =
+    new Date().toISOString().split("T")[0];
+
+const {
     data: assignments,
     error: assignmentsError
 } =
@@ -1347,11 +1077,18 @@ async function loadStudentDashboard() {
         .from("assignments")
         .select(`
             id,
-            subject_id,
             title,
             description,
-            due_date
+            due_date,
+            subjects (
+                name,
+                code
+            )
         `)
+        .eq(
+            "class_name",
+            student.class_name
+        )
         .gte(
             "due_date",
             todayString
@@ -1373,37 +1110,6 @@ async function loadStudentDashboard() {
             assignmentsError
         );
 
-        const visibleClassAssignments = (assignments || []).filter(
-            assignment =>
-                nexmeshNormalizeClassName(assignment.class_name) ===
-                nexmeshNormalizeClassName(student.class_name)
-        );
-
-        if (!assignmentsError && visibleClassAssignments.length) {
-            const subjectIds = [...new Set(
-                visibleClassAssignments.map(assignment => assignment.subject_id).filter(Boolean)
-            )];
-
-            if (subjectIds.length) {
-                const { data: subjects, error: subjectsError } =
-                    await supabaseClient
-                        .from("subjects")
-                        .select("id, name, code")
-                        .in("id", subjectIds);
-
-                if (subjectsError) {
-                    console.warn("Dashboard assignment subject names unavailable:", subjectsError);
-                } else {
-                    const subjectMap = new Map(
-                        (subjects || []).map(subject => [subject.id, subject])
-                    );
-
-                    visibleClassAssignments.forEach(assignment => {
-                        assignment.subjects = subjectMap.get(assignment.subject_id) || null;
-                    });
-                }
-            }
-        }
 
         if (assignmentsError) {
 
@@ -1429,7 +1135,7 @@ async function loadStudentDashboard() {
         } else {
 
             const assignmentList =
-                visibleClassAssignments;
+                assignments || [];
 
 
             // Update assignment number
@@ -1490,7 +1196,7 @@ async function loadStudentDashboard() {
 
 
                         const todayForDueDate =
-                            new Date(todayString + "T12:00:00");
+                            new Date();
 
 
                         todayForDueDate.setHours(
@@ -1671,11 +1377,8 @@ async function loadStudentDashboard() {
 
         } else {
 
-            const announcementList = (announcements || [])
-                .filter(announcement =>
-                    nexmeshAnnouncementVisibleToStudent(announcement, student)
-                )
-                .slice(0, 5);
+            const announcementList =
+                announcements || [];
 
 
             // Show number of recent announcements
@@ -1838,121 +1541,58 @@ async function loadStudentDashboard() {
     // ======================================
 
     const conductStatus =
-        document.getElementById("conductStatus");
+        document.getElementById(
+            "conductStatus"
+        );
+
 
     if (conductStatus) {
+
         const {
-            data: conductRecords,
-            error: conductRecordsError
+            data: conduct,
+            error: conductError
         } = await supabaseClient
-            .from("conduct_records")
-            .select("type, points")
-            .eq("student_id", student.id);
+            .from("conduct")
+            .select("*")
+            .eq(
+                "student_id",
+                student.id
+            )
+            .order(
+                "created_at",
+                {
+                    ascending: false
+                }
+            )
+            .limit(1);
 
-        if (conductRecordsError) {
-            console.error("Student conduct summary error:", conductRecordsError);
-            conductStatus.textContent = "Unavailable";
-        } else if (!conductRecords || conductRecords.length === 0) {
-            conductStatus.textContent = "No record";
+
+        if (
+            !conductError &&
+            conduct &&
+            conduct.length > 0
+        ) {
+
+            const latestConduct =
+                conduct[0];
+
+
+            conductStatus.textContent =
+                latestConduct.status ||
+                latestConduct.conduct_status ||
+                latestConduct.rating ||
+                "Recorded";
+
         } else {
-            const positivePoints = conductRecords
-                .filter(record => record.type === "positive")
-                .reduce((total, record) => total + (Number(record.points) || 0), 0);
 
-            const negativePoints = conductRecords
-                .filter(record => record.type === "negative")
-                .reduce((total, record) => total + (Number(record.points) || 0), 0);
+            // Don't break the dashboard if the
+            // conduct table has different columns
+            // or no record exists yet.
 
-            const totalPoints = positivePoints + negativePoints;
-
-            if (totalPoints <= 0) {
-                conductStatus.textContent = "Recorded";
-            } else {
-                const percentage = Math.round((positivePoints / totalPoints) * 100);
-
-                conductStatus.textContent =
-                    percentage > 70
-                        ? "Excellent"
-                        : percentage > 50
-                            ? "Good"
-                            : percentage > 30
-                                ? "Developing"
-                                : "Needs attention";
-            }
+            conductStatus.textContent =
+                "No record";
         }
-    }
 
-
-    // ======================================
-    // UPCOMING SCHOOL EVENTS
-    // ======================================
-
-    const eventsContainer =
-        document.getElementById("studentEventsContainer");
-
-    if (eventsContainer) {
-        const {
-            data: events,
-            error: eventsError
-        } = await supabaseClient
-            .from("school_events")
-            .select("title, description, event_date, start_time, location, category")
-            .gte("event_date", todayString)
-            .order("event_date", { ascending: true })
-            .order("start_time", { ascending: true })
-            .limit(4);
-
-        if (eventsError) {
-            console.error("Student school events error:", eventsError);
-            eventsContainer.innerHTML =
-                '<p class="student-dashboard-empty">School events could not be loaded.</p>';
-        } else if (!events || events.length === 0) {
-            eventsContainer.innerHTML =
-                '<p class="student-dashboard-empty">There are no upcoming school events at the moment.</p>';
-        } else {
-            eventsContainer.innerHTML = "";
-
-            events.forEach(event => {
-                const eventDate = new Date(event.event_date + "T12:00:00");
-                const row = document.createElement("div");
-                row.className = "student-event-row";
-
-                const dateBox = document.createElement("div");
-                dateBox.className = "student-event-date";
-
-                const day = document.createElement("strong");
-                day.textContent = String(eventDate.getDate());
-
-                const month = document.createElement("span");
-                month.textContent = eventDate.toLocaleDateString("en-GB", {
-                    month: "short"
-                });
-
-                dateBox.appendChild(day);
-                dateBox.appendChild(month);
-
-                const details = document.createElement("div");
-                details.className = "student-event-details";
-
-                const title = document.createElement("strong");
-                title.textContent = event.title || "School event";
-
-                const metadata = [];
-                if (event.category) metadata.push(event.category);
-                if (event.start_time) metadata.push(event.start_time.slice(0, 5));
-                if (event.location) metadata.push(event.location);
-
-                const meta = document.createElement("span");
-                meta.textContent = metadata.join(" • ") || "See the school calendar for details";
-
-                details.appendChild(title);
-                details.appendChild(meta);
-
-                row.appendChild(dateBox);
-                row.appendChild(details);
-                eventsContainer.appendChild(row);
-            });
-        }
     }
 
 
@@ -2721,11 +2361,14 @@ async function loadStudentGrades() {
         .from("grades")
         .select(`
             id,
-            subject_id,
             assessment,
             score,
             max_score,
-            created_at
+            created_at,
+            subjects (
+                name,
+                code
+            )
         `)
         .eq("student_id", student.id)
         .order("created_at", {
@@ -2755,41 +2398,13 @@ async function loadStudentGrades() {
         console.error(gradesError);
 
         if (gradesContainer) {
-            gradesContainer.textContent = "Unable to load grades.";
+
+            gradesContainer.innerHTML =
+                "<p>Unable to load grades.</p>";
         }
 
         return;
     }
-
-    // Resolve subject names separately; embedded relationship is ambiguous
-    // because this schema has both single-column and composite school FKs.
-    const gradeSubjectIds = [...new Set(
-        (grades || []).map(grade => grade.subject_id).filter(Boolean)
-    )];
-
-    let gradeSubjectsById = new Map();
-
-    if (gradeSubjectIds.length) {
-        const {
-            data: gradeSubjects,
-            error: gradeSubjectsError
-        } = await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .in("id", gradeSubjectIds);
-
-        if (gradeSubjectsError) {
-            console.warn("Student grade subject names unavailable:", gradeSubjectsError);
-        } else {
-            gradeSubjectsById = new Map(
-                (gradeSubjects || []).map(subject => [subject.id, subject])
-            );
-        }
-    }
-
-    (grades || []).forEach(grade => {
-        grade.subjects = gradeSubjectsById.get(grade.subject_id) || null;
-    });
 
 
     // ======================================
@@ -3827,13 +3442,20 @@ async function loadFullTimetable() {
         .select(`
             id,
             class_name,
-            subject_id,
             teacher_name,
             room,
             day_of_week,
             start_time,
-            end_time
+            end_time,
+            subjects (
+                name,
+                code
+            )
         `)
+        .eq(
+            "class_name",
+            student.class_name
+        )
         .order(
             "start_time",
             {
@@ -3865,54 +3487,23 @@ async function loadFullTimetable() {
 
 
     // ERROR
-    const visibleTimetable = (timetable || []).filter(
-        lesson =>
-            nexmeshNormalizeClassName(lesson.class_name) ===
-            nexmeshNormalizeClassName(student.class_name)
-    );
-
     if (timetableError) {
 
-        console.error(timetableError);
+        console.error(
+            timetableError
+        );
 
-        timetableContainer.textContent =
-            "Unable to load timetable.";
+        timetableContainer.innerHTML =
+            "<p>Unable to load timetable.</p>";
 
         return;
     }
 
-    const timetableSubjectIds = [...new Set(
-        visibleTimetable.map(lesson => lesson.subject_id).filter(Boolean)
-    )];
-
-    let timetableSubjectsById = new Map();
-
-    if (timetableSubjectIds.length) {
-        const {
-            data: timetableSubjects,
-            error: timetableSubjectsError
-        } = await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .in("id", timetableSubjectIds);
-
-        if (timetableSubjectsError) {
-            console.warn("Student timetable subject names unavailable:", timetableSubjectsError);
-        } else {
-            timetableSubjectsById = new Map(
-                (timetableSubjects || []).map(subject => [subject.id, subject])
-            );
-        }
-    }
-
-    visibleTimetable.forEach(lesson => {
-        lesson.subjects = timetableSubjectsById.get(lesson.subject_id) || null;
-    });
-
 
     // NO DATA
     if (
-        visibleTimetable.length === 0
+        !timetable ||
+        timetable.length === 0
     ) {
 
         timetableContainer.innerHTML = `
@@ -3957,7 +3548,7 @@ async function loadFullTimetable() {
     days.forEach(function (day) {
 
         const dayLessons =
-            visibleTimetable.filter(
+            timetable.filter(
                 function (lesson) {
 
                     return (
@@ -4266,11 +3857,18 @@ async function loadAssignmentsPage() {
             .from("assignments")
             .select(`
                 id,
-                subject_id,
                 title,
                 description,
-                due_date
+                due_date,
+                subjects (
+                    name,
+                    code
+                )
             `)
+            .eq(
+                "class_name",
+                student.class_name
+            )
             .order(
                 "due_date",
                 {
@@ -4308,42 +3906,15 @@ async function loadAssignmentsPage() {
 
     if (assignmentsError) {
 
-        console.error(assignmentsError);
+        console.error(
+            assignmentsError
+        );
 
-        container.textContent =
-            "Unable to load assignments.";
+        container.innerHTML =
+            "<p>Unable to load assignments.</p>";
 
         return;
     }
-
-    const assignmentSubjectIds = [...new Set(
-        (assignments || []).map(assignment => assignment.subject_id).filter(Boolean)
-    )];
-
-    let assignmentSubjectsById = new Map();
-
-    if (assignmentSubjectIds.length) {
-        const {
-            data: assignmentSubjects,
-            error: assignmentSubjectsError
-        } = await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .in("id", assignmentSubjectIds);
-
-        if (assignmentSubjectsError) {
-            console.warn("Student assignment subject names unavailable:", assignmentSubjectsError);
-        } else {
-            assignmentSubjectsById = new Map(
-                (assignmentSubjects || []).map(subject => [subject.id, subject])
-            );
-        }
-    }
-
-    (assignments || []).forEach(assignment => {
-        assignment.subjects =
-            assignmentSubjectsById.get(assignment.subject_id) || null;
-    });
 
 
     // ------------------------------------------
@@ -4396,8 +3967,15 @@ async function loadAssignmentsPage() {
     // TODAY
     // ------------------------------------------
 
-    const schoolTime = await nexmeshGetSchoolTimeContext(student.school_id);
-    const today = new Date(schoolTime.today + "T12:00:00");
+    const today =
+        new Date();
+
+    today.setHours(
+        0,
+        0,
+        0,
+        0
+    );
 
 
     // ------------------------------------------
@@ -4505,8 +4083,7 @@ async function loadAssignmentsPage() {
                 assignment_id,
                 submission_text,
                 submitted_at,
-                status,
-                file_path
+                status
             `)
             .eq(
                 "student_id",
@@ -4728,7 +4305,7 @@ async function loadAssignmentsPage() {
                                 ${
                                     subjectCode
                                         ? " • " +
-                                          nexmeshEscapeHTML(subjectCode)
+                                          subjectCode
                                         : ""
                                 }
 
@@ -4749,10 +4326,8 @@ async function loadAssignmentsPage() {
                     <p class="assignment-description">
 
                         ${
-                            nexmeshEscapeHTML(
-                                assignment.description ||
-                                "No description provided."
-                            )
+                            assignment.description ||
+                            "No description provided."
                         }
 
                     </p>
@@ -4889,27 +4464,6 @@ async function loadAssignmentsPage() {
             `;
 
 
-            if (existingSubmission?.file_path) {
-                const statusElement =
-                    assignmentElement.querySelector(".submission-status");
-
-                if (statusElement) {
-                    const fileButton = document.createElement("button");
-                    fileButton.type = "button";
-                    fileButton.className = "student-submission-file-button";
-                    fileButton.textContent = "Open submitted attachment";
-                    fileButton.addEventListener("click", () => {
-                        openStudentAssignmentAttachment(
-                            existingSubmission.file_path,
-                            user.id,
-                            assignment.id,
-                            fileButton
-                        );
-                    });
-                    statusElement.appendChild(fileButton);
-                }
-            }
-
             container.appendChild(
                 assignmentElement
             );
@@ -4922,75 +4476,6 @@ async function loadAssignmentsPage() {
         "Assignments page loaded successfully."
     );
 
-}
-
-
-// ==========================================
-// OPEN STUDENT SUBMISSION ATTACHMENT
-// ==========================================
-
-async function openStudentAssignmentAttachment(filePath, userId, assignmentId, button) {
-    const path = String(filePath || "");
-    const segments = path.split("/");
-    const uuidPattern =
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-    if (
-        segments.length !== 3 ||
-        segments[0] !== userId ||
-        segments[1] !== assignmentId ||
-        !uuidPattern.test(segments[0]) ||
-        !uuidPattern.test(segments[1]) ||
-        segments.some(segment => !segment || segment === "." || segment === "..") ||
-        path.includes("\\")
-    ) {
-        console.error("Invalid student attachment path.");
-        return;
-    }
-
-    const fileWindow = window.open("about:blank", "_blank");
-
-    if (!fileWindow) {
-        alert("Please allow pop-ups to open your submitted attachment.");
-        return;
-    }
-
-    const originalText = button?.textContent;
-
-    if (button) {
-        button.disabled = true;
-        button.textContent = "Preparing file...";
-    }
-
-    try {
-        const { data, error } = await supabaseClient
-            .storage
-            .from("assignment-submissions")
-            .createSignedUrl(path, 900);
-
-        if (error || !data?.signedUrl) {
-            throw error || new Error("Your attachment could not be opened.");
-        }
-
-        fileWindow.location.replace(data.signedUrl);
-
-    } catch (error) {
-        console.error("Student attachment access error:", error);
-        fileWindow.close();
-
-        if (button) {
-            button.textContent = "Unable to open attachment";
-        }
-
-    } finally {
-        if (button) {
-            button.disabled = false;
-
-            if (button.textContent === "Preparing file...") {
-                button.textContent = originalText || "Open submitted attachment";
-            }
-        }
-    }
 }
 
 
@@ -5457,137 +4942,308 @@ async function submitAssignment(
 
 async function loadAnnouncementsPage() {
 
-    const container =
-        document.getElementById("announcementsPageContainer");
+    console.log("Loading announcements page...");
 
-    if (!container) return;
 
-    container.innerHTML =
-        '<p class="loading-message">Loading announcements...</p>';
+    // GET CURRENT USER
 
-    try {
-        const {
-            data: { user },
-            error: userError
-        } = await supabaseClient.auth.getUser();
+    const {
+        data: {
+            user
+        },
+        error: userError
+    } =
+        await supabaseClient.auth.getUser();
 
-        if (userError || !user) {
-            window.location.href = "login.html";
-            return;
-        }
 
-        const {
-            data: student,
-            error: studentError
-        } = await supabaseClient
+    if (userError || !user) {
+
+        console.error(
+            "Announcements user error:",
+            userError
+        );
+
+        window.location.href =
+            "login.html";
+
+        return;
+    }
+
+
+    // GET STUDENT
+
+    const {
+        data: student,
+        error: studentError
+    } =
+        await supabaseClient
             .from("students")
-            .select("id, user_id, full_name, class_name, school_id")
+            .select("*")
             .eq("user_id", user.id)
             .single();
 
-        if (studentError || !student) {
-            console.error("Announcements student error:", studentError);
-            container.textContent = "Your student profile could not be loaded.";
-            return;
-        }
 
-        const studentName =
-            document.getElementById("announcementsStudentName");
+    if (studentError || !student) {
 
-        if (studentName) {
-            studentName.textContent = student.full_name || "Student";
-        }
+        console.error(
+            "Announcements student error:",
+            studentError
+        );
 
-        const initial =
-            document.getElementById("announcementsInitial");
+        return;
+    }
 
-        if (initial) {
-            initial.textContent =
-                (student.full_name || "S").charAt(0).toUpperCase();
-        }
 
-        const {
-            data: announcements,
-            error: announcementsError
-        } = await supabaseClient
+    // STUDENT NAME
+
+    const studentName =
+        document.getElementById(
+            "announcementsStudentName"
+        );
+
+    if (studentName) {
+
+        studentName.textContent =
+            student.full_name;
+
+    }
+
+
+    // INITIAL
+
+    const initial =
+        document.getElementById(
+            "announcementsInitial"
+        );
+
+    if (initial) {
+
+        initial.textContent =
+            student.full_name
+                .charAt(0)
+                .toUpperCase();
+
+    }
+
+
+    // GET ANNOUNCEMENTS
+
+    const {
+        data: announcements,
+        error: announcementsError
+    } =
+        await supabaseClient
             .from("announcements")
-            .select("id, title, message, target_role, target_class, created_at")
-            .order("created_at", { ascending: false })
-            .limit(100);
-
-        if (announcementsError) throw announcementsError;
-
-        const visibleAnnouncements = (announcements || [])
-            .filter(announcement =>
-                nexmeshAnnouncementVisibleToStudent(announcement, student)
+            .select(`
+                id,
+                title,
+                message,
+                target_role,
+                target_class,
+                created_at
+            `)
+            .order(
+                "created_at",
+                {
+                    ascending: false
+                }
             );
 
-        if (!visibleAnnouncements.length) {
-            container.innerHTML = `
-                <div class="empty-state">
-                    <h3>No announcements for you yet</h3>
-                    <p>School updates addressed to students or your class will appear here.</p>
-                </div>
-            `;
-            return;
-        }
 
-        container.innerHTML = "";
+    console.log(
+        "ANNOUNCEMENTS PAGE RESULT:",
+        announcements
+    );
 
-        visibleAnnouncements.forEach(announcement => {
-            const card = document.createElement("article");
-            card.className = "admin-announcement-item student-announcement-card";
 
-            const title = document.createElement("h3");
-            title.textContent = announcement.title || "School announcement";
+    console.log(
+        "ANNOUNCEMENTS PAGE ERROR:",
+        announcementsError
+    );
 
-            const message = document.createElement("p");
-            message.textContent = announcement.message || "";
 
-            const metadata = document.createElement("div");
-            metadata.className = "announcement-meta";
+    const container =
+        document.getElementById(
+            "announcementsPageContainer"
+        );
 
-            const audience = document.createElement("span");
-            audience.className = "announcement-target";
-            audience.textContent =
-                announcement.target_class &&
-                String(announcement.target_class).toLowerCase() !== "all"
-                    ? "For " + (student.class_name || "your class")
-                    : "For all students";
 
-            const date = document.createElement("span");
-            date.textContent = announcement.created_at
-                ? "Posted " + new Date(announcement.created_at).toLocaleDateString(
-                    "en-KE",
-                    { day: "numeric", month: "short", year: "numeric" }
-                )
-                : "";
-
-            metadata.appendChild(audience);
-            metadata.appendChild(date);
-
-            card.appendChild(title);
-            card.appendChild(message);
-            card.appendChild(metadata);
-            container.appendChild(card);
-        });
-
-    } catch (error) {
-        console.error("Student announcements error:", error);
-        container.textContent =
-            "Announcements could not be loaded. Please refresh the page.";
+    if (!container) {
+        return;
     }
-}
 
+
+    // ERROR
+
+    if (announcementsError) {
+
+        console.error(
+            announcementsError
+        );
+
+        container.innerHTML =
+            "<p>Unable to load announcements.</p>";
+
+        return;
+    }
+
+
+    // NO ANNOUNCEMENTS
+
+    if (
+        !announcements ||
+        announcements.length === 0
+    ) {
+
+        container.innerHTML = `
+
+            <div class="empty-state">
+
+                <h3>
+                    No announcements
+                </h3>
+
+                <p>
+                    There are currently no school
+                    announcements.
+                </p>
+
+            </div>
+
+        `;
+
+        return;
+    }
+
+
+    // CLEAR CONTAINER
+
+    container.innerHTML = "";
+
+
+    // CREATE ANNOUNCEMENTS
+
+   announcements.forEach(
+    function (announcement) {
+
+        const announcementElement =
+            document.createElement("div");
+
+        announcementElement.className =
+            "admin-announcement-item";
+
+
+        const roleNames = {
+            all: "🌍 Everyone",
+            student: "🎓 Student Portal",
+            teacher: "👨‍🏫 Teacher Portal",
+            parent: "👨‍👩‍👧 Parent Portal",
+            admin: "🛡️ Admin Portal"
+        };
+
+
+        const targetRole =
+            roleNames[
+                announcement.target_role
+            ] ||
+            announcement.target_role;
+
+
+        const targetClass =
+            announcement.target_class === "all"
+                ? "All Classes"
+                : announcement.target_class;
+
+
+        const createdDate =
+            new Date(
+                announcement.created_at
+            );
+
+
+        const formattedDate =
+            createdDate.toLocaleDateString(
+                "en-GB",
+                {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric"
+                }
+            );
+
+
+        announcementElement.innerHTML = `
+
+            <h3>
+                ${nexmeshEscapeHTML(announcement.title)}
+            </h3>
+
+            <p>
+                ${nexmeshEscapeHTML(announcement.message)}
+            </p>
+
+            <div class="announcement-meta">
+
+                <span class="announcement-target">
+                    ${nexmeshEscapeHTML(targetRole)}
+                </span>
+
+                <span class="announcement-target">
+                    🎯 ${nexmeshEscapeHTML(targetClass)}
+                </span>
+
+                <span>
+                    📅 ${formattedDate}
+                </span>
+
+            </div>
+
+
+            <div class="announcement-actions">
+
+                <button
+                    class="announcement-edit-button"
+                    onclick="editAnnouncement('${announcement.id}')">
+
+                    ✏️ Edit
+
+                </button>
+
+
+                <button
+                    class="announcement-delete-button"
+                    onclick="deleteAnnouncement('${announcement.id}')">
+
+                    🗑️ Delete
+
+                </button>
+
+            </div>
+
+        `;
+
+
+        adminAnnouncementsContainer.appendChild(
+            announcementElement
+        );
+
+    }
+);
+
+}
 
 // ==========================================
 // START ANNOUNCEMENTS PAGE
 // ==========================================
 
 if (
-    window.location.pathname.toLowerCase().includes("announcements.html")
+    window.location.pathname.includes(
+        "announcements.html"
+    )
 ) {
+
     loadAnnouncementsPage();
+
 }
 
 // Automatically load assignments when assignments page opens
@@ -25851,16 +25507,6 @@ if (
 }
 
 
-// ==========================================
-// DYNAMIC SCHOOL BRANDING FOR STUDENT PAGES
-// ==========================================
-
-if (
-    document.body?.classList.contains("student-portal") &&
-    !window.location.pathname.toLowerCase().includes("student-dashboard.html")
-) {
-    loadStudentSchoolBranding();
-}
 
 
 // ==========================================
