@@ -56,9 +56,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const newPassword = newPasswordInput.value;
         const confirmPassword = confirmPasswordInput.value;
 
-        if (newPassword.length < 8) {
+        if (newPassword.length < 15) {
             message.textContent =
-                "Your new password must contain at least 8 characters.";
+                "Your new password must contain at least 15 characters.";
             return;
         }
 
