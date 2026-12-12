@@ -37,37 +37,49 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 function generatePassword(): string {
-    const letters =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    const digits = "0123456789";
+    const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lowercase = "abcdefghijkmnopqrstuvwxyz";
+    const digits = "23456789";
+    const symbols = "!@#$%^&*()-_=+?";
+    const allCharacters = uppercase + lowercase + digits + symbols;
 
-    function randomChar(characters: string): string {
-        const array = new Uint32Array(1);
-        const limit =
-            Math.floor(4294967296 / characters.length) *
-            characters.length;
-
+    function randomIndex(length: number): number {
+        const maxUint32 = 0x100000000;
+        const limit = Math.floor(maxUint32 / length) * length;
+        const random = new Uint32Array(1);
         let value: number;
 
         do {
-            crypto.getRandomValues(array);
-            value = array[0];
+            crypto.getRandomValues(random);
+            value = random[0];
         } while (value >= limit);
 
-        return characters[value % characters.length];
+        return value % length;
     }
 
-    let password = "";
-
-    for (let i = 0; i < 3; i++) {
-        password += randomChar(letters);
+    function randomCharacter(characters: string): string {
+        return characters[randomIndex(characters.length)];
     }
 
-    for (let i = 0; i < 5; i++) {
-        password += randomChar(digits);
+    // Guarantee all four character groups, then fill to 20 characters.
+    const characters = [
+        randomCharacter(uppercase),
+        randomCharacter(lowercase),
+        randomCharacter(digits),
+        randomCharacter(symbols)
+    ];
+
+    for (let i = 0; i < 16; i++) {
+        characters.push(randomCharacter(allCharacters));
     }
 
-    return password + "!";
+    // Cryptographically shuffle the guaranteed characters into the password.
+    for (let i = characters.length - 1; i > 0; i--) {
+        const j = randomIndex(i + 1);
+        [characters[i], characters[j]] = [characters[j], characters[i]];
+    }
+
+    return characters.join("");
 }
 
 function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
