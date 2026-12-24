@@ -17124,7 +17124,8 @@ async function initTeacherAttendance() {
 
     if (
         !lessonSelect || !dateInput || !tableBody ||
-        !loadButton || !saveButton || !markAllButton
+        !loadButton || !saveButton || !markAllButton ||
+        !messageBox || !lessonInfo
     ) return;
 
     if (lessonSelect.dataset.initialized === "true") return;
@@ -17132,12 +17133,15 @@ async function initTeacherAttendance() {
 
     let teacherLessons = [];
     let currentStudents = [];
+    let teacherSchoolId = null;
+    let schoolTimeContext = null;
 
     function showMessage(message, isError = false) {
         messageBox.textContent = message;
         messageBox.style.display = "block";
         messageBox.style.background = isError ? "#fee2e2" : "#dcfce7";
         messageBox.style.color = isError ? "#991b1b" : "#166534";
+        messageBox.setAttribute("role", isError ? "alert" : "status");
     }
 
     function hideMessage() {
@@ -17146,7 +17150,7 @@ async function initTeacherAttendance() {
     }
 
     function showTableMessage(message) {
-        tableBody.innerHTML = "";
+        tableBody.replaceChildren();
         const row = document.createElement("tr");
         const cell = document.createElement("td");
         cell.colSpan = 4;
@@ -17154,121 +17158,6 @@ async function initTeacherAttendance() {
         cell.textContent = message;
         row.appendChild(cell);
         tableBody.appendChild(row);
-    }
-
-    function localToday() {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, "0");
-        const day = String(now.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    }
-
-    dateInput.value = localToday();
-
-    // Get the signed-in teacher.
-    const {
-        data: { user },
-        error: userError
-    } = await supabaseClient.auth.getUser();
-
-    if (userError || !user) {
-        showMessage("Please sign in again to take attendance.", true);
-        showTableMessage("Teacher login required.");
-        return;
-    }
-
-    // Load only this teacher's scheduled lessons.
-    const {
-        data: lessons,
-        error: lessonsError
-    } = await supabaseClient
-        .from("timetable")
-        .select(`
-            id,
-            class_name,
-            subject_id,
-            teacher_id,
-            day_of_week,
-            start_time,
-            end_time,
-            room
-        `)
-        .eq("teacher_id", user.id)
-        .order("day_of_week")
-        .order("start_time");
-
-    if (lessonsError) {
-        console.error("Attendance timetable error:", lessonsError);
-        showMessage("Could not load your timetable. Check the console.", true);
-        showTableMessage("Unable to load lessons.");
-        return;
-    }
-
-    const attendanceSubjectIds = [...new Set(
-        (lessons || []).map(lesson => lesson.subject_id).filter(Boolean)
-    )];
-
-    let attendanceSubjectMap = new Map();
-
-    if (attendanceSubjectIds.length) {
-        const { data: subjectDetails, error: subjectDetailsError } =
-            await supabaseClient
-                .from("subjects")
-                .select("id, name")
-                .in("id", attendanceSubjectIds);
-
-        if (subjectDetailsError) {
-            console.warn("Attendance lesson subject names unavailable:", subjectDetailsError);
-        } else {
-            attendanceSubjectMap = new Map(
-                (subjectDetails || []).map(subject => [subject.id, subject])
-            );
-        }
-    }
-
-    teacherLessons = (lessons || []).map(lesson => ({
-        ...lesson,
-        subjects: attendanceSubjectMap.get(lesson.subject_id) || null
-    }));
-
-    lessonSelect.innerHTML = "";
-
-    const defaultOption = document.createElement("option");
-    defaultOption.value = "";
-    defaultOption.textContent = teacherLessons.length
-        ? "Select a lesson"
-        : "No lessons assigned";
-    lessonSelect.appendChild(defaultOption);
-
-    teacherLessons.forEach(lesson => {
-        const subject = Array.isArray(lesson.subjects)
-            ? lesson.subjects[0]
-            : lesson.subjects;
-
-        const subjectName = subject?.name || "Unknown subject";
-        const label = [
-            subjectName,
-            lesson.class_name || "No class",
-            lesson.day_of_week || "",
-            lesson.start_time
-                ? String(lesson.start_time).slice(0, 5)
-                : ""
-        ].filter(Boolean).join(" — ");
-
-        const option = document.createElement("option");
-        option.value = lesson.id;
-        option.textContent = label;
-        lessonSelect.appendChild(option);
-    });
-
-    if (!teacherLessons.length) {
-        showMessage(
-            "No lessons were found for your teacher account. Check your timetable assignments.",
-            true
-        );
-        showTableMessage("No scheduled lessons available.");
-        return;
     }
 
     function getSelectedLesson() {
@@ -17285,23 +17174,19 @@ async function initTeacherAttendance() {
             return;
         }
 
-        const subject = Array.isArray(lesson.subjects)
-            ? lesson.subjects[0]
-            : lesson.subjects;
-
         lessonInfo.textContent =
-            `${subject?.name || "Subject"} | Class: ${lesson.class_name || "—"} | ` +
+            `${lesson.subjects?.name || "Subject"} | Class: ${lesson.class_name || "—"} | ` +
             `Room: ${lesson.room || "—"} | ` +
             `${lesson.start_time ? String(lesson.start_time).slice(0, 5) : ""}` +
             `${lesson.end_time ? "–" + String(lesson.end_time).slice(0, 5) : ""}`;
     }
 
     function renderStudents(students, savedStatuses = {}) {
-        tableBody.innerHTML = "";
+        tableBody.replaceChildren();
 
         if (!students.length) {
             showTableMessage(
-                "No enrolled students were found for this subject and class."
+                "No active enrolled students were found for this subject and class."
             );
             saveButton.disabled = true;
             return;
@@ -17351,216 +17236,366 @@ async function initTeacherAttendance() {
         saveButton.disabled = false;
     }
 
-    // Load enrolled students and any attendance already saved.
-    async function loadLessonStudents() {
-        hideMessage();
+    try {
+        // Get the signed-in teacher and verify the active school profile.
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
 
-        const lesson = getSelectedLesson();
-        const date = dateInput.value;
-
-        currentStudents = [];
-        saveButton.disabled = true;
-
-        if (!lesson || !date) {
-            showTableMessage("Choose a lesson and date first.");
+        if (userError || !user) {
+            showMessage("Please sign in again to take attendance.", true);
+            showTableMessage("Teacher login required.");
             return;
         }
 
-        showTableMessage("Loading enrolled students...");
-        loadButton.disabled = true;
+        const {
+            data: teacherProfile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, is_active, school_id")
+            .eq("id", user.id)
+            .maybeSingle();
 
-        try {
-            // Get students enrolled in the lesson's subject.
+        if (
+            profileError ||
+            !teacherProfile ||
+            teacherProfile.role !== "teacher" ||
+            teacherProfile.is_active !== true ||
+            !teacherProfile.school_id
+        ) {
+            showMessage("An active teacher account could not be verified.", true);
+            showTableMessage("Active teacher access required.");
+            return;
+        }
+
+        teacherSchoolId = teacherProfile.school_id;
+        schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(teacherSchoolId);
+
+        // Use the school's date, not the device's potentially different timezone.
+        dateInput.value = schoolTimeContext.today;
+
+        // Load only this teacher's scheduled lessons for this school.
+        const {
+            data: lessons,
+            error: lessonsError
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("timetable")
+                .select(`
+                    id,
+                    class_name,
+                    subject_id,
+                    teacher_id,
+                    day_of_week,
+                    start_time,
+                    end_time,
+                    room
+                `)
+                .eq("teacher_id", user.id)
+                .eq("school_id", teacherSchoolId)
+                .order("day_of_week")
+                .order("start_time")
+                .order("id", { ascending: true })
+        );
+
+        if (lessonsError) throw lessonsError;
+
+        const attendanceSubjectIds = [...new Set(
+            (lessons || []).map(lesson => lesson.subject_id).filter(Boolean)
+        )];
+
+        let attendanceSubjectMap = new Map();
+
+        if (attendanceSubjectIds.length) {
             const {
-                data: enrollments,
-                error: enrollmentError
-            } = await supabaseClient
-                .from("student_subjects")
-                .select("student_id")
-                .eq("subject_id", lesson.subject_id);
+                data: subjectDetails,
+                error: subjectDetailsError
+            } = await nexmeshFetchInChunks(
+                attendanceSubjectIds,
+                ids => supabaseClient
+                    .from("subjects")
+                    .select("id, name")
+                    .in("id", ids)
+                    .eq("school_id", teacherSchoolId)
+            );
 
-            if (enrollmentError) throw enrollmentError;
+            if (subjectDetailsError) {
+                console.warn(
+                    "Attendance lesson subject names unavailable:",
+                    subjectDetailsError
+                );
+            } else {
+                attendanceSubjectMap = new Map(
+                    (subjectDetails || []).map(subject => [subject.id, subject])
+                );
+            }
+        }
 
-            const studentIds = [
-                ...new Set((enrollments || []).map(item => item.student_id))
-            ];
+        teacherLessons = (lessons || []).map(lesson => ({
+            ...lesson,
+            subjects: attendanceSubjectMap.get(lesson.subject_id) || null
+        }));
 
-            if (!studentIds.length) {
-                showTableMessage("No students are enrolled in this subject.");
+        lessonSelect.replaceChildren();
+
+        const defaultOption = document.createElement("option");
+        defaultOption.value = "";
+        defaultOption.textContent = teacherLessons.length
+            ? "Select a lesson"
+            : "No lessons assigned";
+        lessonSelect.appendChild(defaultOption);
+
+        teacherLessons.forEach(lesson => {
+            const subjectName = lesson.subjects?.name || "Unknown subject";
+            const label = [
+                subjectName,
+                lesson.class_name || "No class",
+                lesson.day_of_week || "",
+                lesson.start_time
+                    ? String(lesson.start_time).slice(0, 5)
+                    : ""
+            ].filter(Boolean).join(" — ");
+
+            const option = document.createElement("option");
+            option.value = lesson.id;
+            option.textContent = label;
+            lessonSelect.appendChild(option);
+        });
+
+        if (!teacherLessons.length) {
+            showMessage(
+                "No lessons were found for your teacher account. Check your timetable assignments.",
+                true
+            );
+            showTableMessage("No scheduled lessons available.");
+            return;
+        }
+
+        // Load enrolled students and any attendance already saved.
+        async function loadLessonStudents() {
+            hideMessage();
+
+            const lesson = getSelectedLesson();
+            const date = dateInput.value;
+
+            currentStudents = [];
+            saveButton.disabled = true;
+
+            if (!lesson || !date) {
+                showTableMessage("Choose a lesson and date first.");
                 return;
             }
 
-            const {
-                data: students,
-                error: studentsError
-            } = await supabaseClient
-                .from("students")
-                .select("id, full_name, admission_number, class_name")
-                .in("id", studentIds)
-                .order("full_name");
-
-            if (studentsError) throw studentsError;
-
-            // Keep students belonging to this lesson's class only.
-            currentStudents = (students || []).filter(student =>
-                String(student.class_name || "").trim() ===
-                String(lesson.class_name || "").trim()
-            );
-
-            // Load records already saved for this lesson and date.
-            const {
-                data: records,
-                error: recordsError
-            } = await supabaseClient
-                .from("attendance")
-                .select("id, student_id, status")
-                .eq("timetable_id", lesson.id)
-                .eq("date", date);
-
-            if (recordsError) throw recordsError;
-
-            const savedStatuses = {};
-
-            (records || []).forEach(record => {
-                savedStatuses[record.student_id] = record.status;
-            });
-
-            renderStudents(currentStudents, savedStatuses);
-
-            showMessage(
-                `Loaded ${currentStudents.length} student(s). ` +
-                "Review the statuses before saving."
-            );
-
-        } catch (error) {
-            console.error("Load lesson attendance error:", error);
-            showTableMessage("Unable to load attendance. Check the console.");
-            showMessage(
-                error.message || "Could not load lesson attendance.",
-                true
-            );
-        } finally {
-            loadButton.disabled = false;
-        }
-    }
-
-    // Load students when requested.
-    loadButton.addEventListener("click", loadLessonStudents);
-
-    lessonSelect.addEventListener("change", () => {
-        updateLessonInfo();
-        showTableMessage("Click Load Students to open this lesson's register.");
-        saveButton.disabled = true;
-    });
-
-    dateInput.addEventListener("change", () => {
-        showTableMessage("Click Load Students to load attendance for this date.");
-        saveButton.disabled = true;
-    });
-
-    markAllButton.addEventListener("click", () => {
-        tableBody.querySelectorAll(".attendance-status").forEach(select => {
-            select.value = "present";
-        });
-    });
-
-    // Insert new attendance records or update existing ones.
-    saveButton.addEventListener("click", async () => {
-        const lesson = getSelectedLesson();
-        const date = dateInput.value;
-
-        if (!lesson || !date || !currentStudents.length) {
-            showMessage("Load a lesson's students before saving.", true);
-            return;
-        }
-
-        const statusSelects = [
-            ...tableBody.querySelectorAll(".attendance-status")
-        ];
-
-        if (statusSelects.length !== currentStudents.length) {
-            showMessage("The student register is incomplete. Reload it first.", true);
-            return;
-        }
-
-        saveButton.disabled = true;
-        loadButton.disabled = true;
-        markAllButton.disabled = true;
-
-        let savedCount = 0;
-
-        try {
-            for (const select of statusSelects) {
-                const studentId = select.dataset.studentId;
-                const status = select.value;
-
-                // Look for an existing record for this student, lesson and date.
-                const {
-                    data: existing,
-                    error: existingError
-                } = await supabaseClient
-                    .from("attendance")
-                    .select("id")
-                    .eq("student_id", studentId)
-                    .eq("timetable_id", lesson.id)
-                    .eq("date", date)
-                    .maybeSingle();
-
-                if (existingError) throw existingError;
-
-                if (existing) {
-                    const { error: updateError } = await supabaseClient
-                        .from("attendance")
-                        .update({
-                            status,
-                            subject_id: lesson.subject_id
-                        })
-                        .eq("id", existing.id);
-
-                    if (updateError) throw updateError;
-
-                } else {
-                    const { error: insertError } = await supabaseClient
-                        .from("attendance")
-                        .insert({
-                            student_id: studentId,
-                            date,
-                            status,
-                            subject_id: lesson.subject_id,
-                            timetable_id: lesson.id
-                        });
-
-                    if (insertError) throw insertError;
-                }
-
-                savedCount++;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                showTableMessage("Choose a valid attendance date.");
+                showMessage("The selected attendance date is invalid.", true);
+                return;
             }
 
-            showMessage(
-                `Saved attendance for ${savedCount} student(s).`
-            );
+            showTableMessage("Loading enrolled students...");
+            loadButton.disabled = true;
 
-        } catch (error) {
-            console.error("Save lesson attendance error:", error);
-            showMessage(
-                `Attendance save stopped after ${savedCount} student(s). ` +
-                (error.message || "Check the console for details."),
-                true
-            );
+            try {
+                const {
+                    data: enrollments,
+                    error: enrollmentError
+                } = await nexmeshFetchAllPages(() =>
+                    supabaseClient
+                        .from("student_subjects")
+                        .select("student_id")
+                        .eq("subject_id", lesson.subject_id)
+                        .eq("school_id", teacherSchoolId)
+                        .order("student_id", { ascending: true })
+                );
 
-        } finally {
-            saveButton.disabled = false;
-            loadButton.disabled = false;
-            markAllButton.disabled = false;
+                if (enrollmentError) throw enrollmentError;
+
+                const studentIds = [
+                    ...new Set(
+                        (enrollments || []).map(item => item.student_id).filter(Boolean)
+                    )
+                ];
+
+                if (!studentIds.length) {
+                    showTableMessage("No students are enrolled in this subject.");
+                    return;
+                }
+
+                const {
+                    data: students,
+                    error: studentsError
+                } = await nexmeshFetchInChunks(
+                    studentIds,
+                    ids => supabaseClient
+                        .from("students")
+                        .select("id, full_name, admission_number, class_name, is_active")
+                        .in("id", ids)
+                        .eq("school_id", teacherSchoolId)
+                        .eq("is_active", true)
+                        .order("full_name")
+                        .order("id", { ascending: true })
+                );
+
+                if (studentsError) throw studentsError;
+
+                // Treat "Year 10A" and "10A" consistently.
+                currentStudents = (students || []).filter(student =>
+                    nexmeshNormalizeClassName(student.class_name) ===
+                    nexmeshNormalizeClassName(lesson.class_name)
+                );
+
+                const {
+                    data: records,
+                    error: recordsError
+                } = await nexmeshFetchAllPages(() =>
+                    supabaseClient
+                        .from("attendance")
+                        .select("id, student_id, status")
+                        .eq("timetable_id", lesson.id)
+                        .eq("date", date)
+                        .eq("school_id", teacherSchoolId)
+                        .order("student_id", { ascending: true })
+                        .order("id", { ascending: true })
+                );
+
+                if (recordsError) throw recordsError;
+
+                const savedStatuses = {};
+                (records || []).forEach(record => {
+                    savedStatuses[record.student_id] = record.status;
+                });
+
+                renderStudents(currentStudents, savedStatuses);
+
+                showMessage(
+                    `Loaded ${currentStudents.length} student(s). Review the statuses before saving.`
+                );
+
+            } catch (error) {
+                console.error("Load lesson attendance error:", error);
+                showTableMessage("Unable to load attendance. Please try again.");
+                showMessage(
+                    error.message || "Could not load lesson attendance.",
+                    true
+                );
+            } finally {
+                loadButton.disabled = false;
+            }
         }
-    });
 
-    updateLessonInfo();
-    showTableMessage("Select a lesson and click Load Students.");
-    console.log("Teacher lesson attendance initialized.");
+        loadButton.addEventListener("click", loadLessonStudents);
+
+        lessonSelect.addEventListener("change", () => {
+            updateLessonInfo();
+            currentStudents = [];
+            showTableMessage("Click Load Students to open this lesson's register.");
+            saveButton.disabled = true;
+        });
+
+        dateInput.addEventListener("change", () => {
+            currentStudents = [];
+            showTableMessage("Click Load Students to load attendance for this date.");
+            saveButton.disabled = true;
+        });
+
+        markAllButton.addEventListener("click", () => {
+            tableBody.querySelectorAll(".attendance-status").forEach(select => {
+                select.value = "present";
+            });
+        });
+
+        // Save the complete register in one atomic upsert request.
+        // The database key is (student_id, timetable_id, date).
+        saveButton.addEventListener("click", async () => {
+            const lesson = getSelectedLesson();
+            const date = dateInput.value;
+
+            if (!lesson || !date || !currentStudents.length) {
+                showMessage("Load a lesson's students before saving.", true);
+                return;
+            }
+
+            const statusSelects = [
+                ...tableBody.querySelectorAll(".attendance-status")
+            ];
+
+            if (statusSelects.length !== currentStudents.length) {
+                showMessage("The student register is incomplete. Reload it first.", true);
+                return;
+            }
+
+            const allowedStatuses = new Set([
+                "present",
+                "absent",
+                "late",
+                "excused"
+            ]);
+
+            const attendanceRows = statusSelects.map(select => ({
+                student_id: select.dataset.studentId,
+                timetable_id: lesson.id,
+                subject_id: lesson.subject_id,
+                date,
+                status: select.value
+            }));
+
+            if (attendanceRows.some(row =>
+                !row.student_id || !allowedStatuses.has(row.status)
+            )) {
+                showMessage(
+                    "The register contains an invalid student or attendance status. Reload it before saving.",
+                    true
+                );
+                return;
+            }
+
+            saveButton.disabled = true;
+            loadButton.disabled = true;
+            markAllButton.disabled = true;
+            showMessage("Saving attendance for the selected lesson...");
+
+            try {
+                const { error: saveError } = await supabaseClient
+                    .from("attendance")
+                    .upsert(attendanceRows, {
+                        onConflict: "student_id,timetable_id,date"
+                    });
+
+                if (saveError) throw saveError;
+
+                showMessage(
+                    `Successfully saved attendance for ${attendanceRows.length} student(s).`
+                );
+
+            } catch (error) {
+                console.error("Save lesson attendance error:", error);
+                showMessage(
+                    error.message ||
+                        "Unable to save lesson attendance. Reload the register and try again.",
+                    true
+                );
+            } finally {
+                saveButton.disabled = false;
+                loadButton.disabled = false;
+                markAllButton.disabled = false;
+            }
+        });
+
+        updateLessonInfo();
+        showTableMessage("Select a lesson and click Load Students.");
+
+    } catch (error) {
+        console.error("Teacher attendance initialization error:", error);
+        showMessage(
+            error.message || "Unable to initialize teacher attendance.",
+            true
+        );
+        showTableMessage("Unable to load teacher attendance.");
+    }
 }
-
-
 // ==========================================
 // INITIALIZE TEACHER ATTENDANCE PAGE
 // ==========================================
