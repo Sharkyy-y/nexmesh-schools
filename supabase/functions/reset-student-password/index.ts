@@ -233,7 +233,7 @@ const {
         } = await adminClient
             .from("students")
             .select(
-                "id, user_id, full_name, email, school_id"
+                "id, user_id, full_name, email, school_id, is_active"
             )
             .eq("id", studentId.trim())
             .eq("school_id", schoolId)
@@ -246,6 +246,16 @@ const {
                         "Student could not be found in your school."
                 },
                 404,
+                origin
+            );
+        }
+
+        if (student.is_active !== true) {
+            return jsonResponse(
+                {
+                    error: "This student is deactivated. Reactivate the account before resetting its password."
+                },
+                409,
                 origin
             );
         }
@@ -268,7 +278,7 @@ const {
             error: studentProfileError
         } = await adminClient
             .from("profiles")
-            .select("id, role, school_id")
+            .select("id, role, school_id, is_active")
             .eq("id", student.user_id)
             .eq("role", "student")
             .eq("school_id", schoolId)
@@ -284,6 +294,16 @@ const {
                         "Student account ownership could not be verified."
                 },
                 403,
+                origin
+            );
+        }
+
+        if (studentProfile.is_active !== true) {
+            return jsonResponse(
+                {
+                    error: "This student login is deactivated. Reactivate the account before resetting its password."
+                },
+                409,
                 origin
             );
         }
