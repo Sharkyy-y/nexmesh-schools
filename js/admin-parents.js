@@ -728,7 +728,9 @@ let adminParentLinkState = {
     schoolId: "",
     currentLinkCount: 0,
     previousFocus: null,
-    previousBodyOverflow: ""
+    previousBodyOverflow: "",
+    loaded: false,
+    isSaving: false
 };
 
 const parentRelationshipOptions = [
@@ -883,8 +885,16 @@ async function openManageParentLinksModal(parentId, triggerButton) {
         schoolId: "",
         currentLinkCount: 0,
         previousFocus: triggerButton || document.activeElement,
-        previousBodyOverflow: document.body.style.overflow
+        previousBodyOverflow: document.body.style.overflow,
+        loaded: false,
+        isSaving: false
     };
+
+    const saveButton = parentElement("saveParentLinks");
+    if (saveButton) {
+        saveButton.disabled = true;
+        saveButton.textContent = "Loading...";
+    }
 
     parentElement("manageParentLinksId").value = String(parentId);
     setParentText("manageParentLinksName", parent.full_name || "Parent");
@@ -940,8 +950,14 @@ async function openManageParentLinksModal(parentId, triggerButton) {
             : [];
 
         adminParentLinkState.currentLinkCount = currentLinks.length;
+        adminParentLinkState.loaded = true;
 
         renderParentStudentLinkOptions(students, currentLinks);
+
+        if (saveButton) {
+            saveButton.disabled = false;
+            saveButton.textContent = "Save Student Links";
+        }
 
         const firstCheckbox = list.querySelector(
             ".parent-link-checkbox:not(:disabled)"
@@ -968,13 +984,18 @@ async function openManageParentLinksModal(parentId, triggerButton) {
                 error.message || "Unable to load student links.";
             message.style.color = "#dc2626";
         }
+
+        if (saveButton) {
+            saveButton.disabled = true;
+            saveButton.textContent = "Save Student Links";
+        }
     }
 }
 
 function closeManageParentLinksModal() {
     const modal = parentElement("manageParentLinksModal");
 
-    if (!modal || parentElement("saveParentLinks")?.disabled) {
+    if (!modal || adminParentLinkState.isSaving) {
         return;
     }
 
@@ -994,7 +1015,9 @@ function closeManageParentLinksModal() {
         schoolId: "",
         currentLinkCount: 0,
         previousFocus: null,
-        previousBodyOverflow: ""
+        previousBodyOverflow: "",
+        loaded: false,
+        isSaving: false
     };
 }
 
@@ -1004,7 +1027,14 @@ async function saveParentStudentLinks() {
     const saveButton = parentElement("saveParentLinks");
     const message = parentElement("parentLinksMessage");
 
-    if (!parentId || !list || !saveButton) {
+    if (
+        !parentId ||
+        !list ||
+        !saveButton ||
+        !adminParentLinkState.loaded ||
+        !adminParentLinkState.schoolId ||
+        adminParentLinkState.isSaving
+    ) {
         return;
     }
 
@@ -1032,6 +1062,7 @@ async function saveParentStudentLinks() {
         return;
     }
 
+    adminParentLinkState.isSaving = true;
     saveButton.disabled = true;
     saveButton.textContent = "Saving...";
     if (message) {
@@ -1079,8 +1110,9 @@ async function saveParentStudentLinks() {
 
         await loadAdminParents();
 
+        adminParentLinkState.isSaving = false;
+
         window.setTimeout(() => {
-            saveButton.disabled = false;
             closeManageParentLinksModal();
         }, 700);
 
@@ -1093,7 +1125,8 @@ async function saveParentStudentLinks() {
             message.style.color = "#dc2626";
         }
 
-        saveButton.disabled = false;
+        adminParentLinkState.isSaving = false;
+        saveButton.disabled = !adminParentLinkState.loaded;
         saveButton.textContent = "Save Student Links";
     }
 }
