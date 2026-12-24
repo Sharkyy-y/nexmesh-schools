@@ -15899,6 +15899,12 @@ let activeCredentialFilter = "all";
 
 async function loadAdminCredentials() {
 
+    const accessPromise = window.nexmeshAdminAccessPromise;
+
+    if (accessPromise && !(await accessPromise)) {
+        return;
+    }
+
     const credentialsContainer =
         document.getElementById("credentialsContainer");
 
@@ -15926,10 +15932,13 @@ async function loadAdminCredentials() {
         const {
             data: students,
             error: studentError
-        } = await supabaseClient
-            .from("students")
-            .select("id, user_id, full_name, admission_number, class_name, email, is_active")
-            .order("full_name", { ascending: true });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select("id, user_id, full_name, admission_number, class_name, email, is_active")
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
         if (studentError) throw studentError;
 
@@ -15937,10 +15946,13 @@ async function loadAdminCredentials() {
         const {
             data: teachers,
             error: teacherError
-        } = await supabaseClient
-            .from("teachers")
-            .select("id, full_name, email, phone, is_active")
-            .order("full_name", { ascending: true });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teachers")
+                .select("id, full_name, email, phone, is_active")
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
         if (teacherError) throw teacherError;
 
@@ -15948,10 +15960,10 @@ async function loadAdminCredentials() {
         const teacherList = teachers || [];
 
         // Verify both the business record and its linked login profile.
-        const linkedProfileIds = [
+        const linkedProfileIds = [...new Set([
             ...studentList.map(student => student.user_id).filter(Boolean),
             ...teacherList.map(teacher => teacher.id)
-        ];
+        ])];
 
         const credentialProfileStatuses = new Map();
 
@@ -15959,10 +15971,13 @@ async function loadAdminCredentials() {
             const {
                 data: linkedProfiles,
                 error: linkedProfilesError
-            } = await supabaseClient
-                .from("profiles")
-                .select("id, role, is_active")
-                .in("id", linkedProfileIds);
+            } = await nexmeshFetchInChunks(
+                linkedProfileIds,
+                ids => supabaseClient
+                    .from("profiles")
+                    .select("id, role, is_active")
+                    .in("id", ids)
+            );
 
             if (linkedProfilesError) {
                 throw linkedProfilesError;
@@ -15977,10 +15992,10 @@ async function loadAdminCredentials() {
         }
 
         // FETCH PASSWORD RESET DATES
-        const accountIds = [
+        const accountIds = [...new Set([
             ...studentList.map(s => s.id),
             ...teacherList.map(t => t.id)
-        ];
+        ])];
 
         let securityRecords = [];
 
@@ -15989,12 +16004,17 @@ async function loadAdminCredentials() {
             const {
                 data,
                 error: securityError
-            } = await supabaseClient
-                .from("admin_account_security")
-                .select(
-                    "account_id, account_type, last_password_reset_at"
-                )
-                .in("account_id", accountIds);
+            } = await nexmeshFetchInChunks(
+                accountIds,
+                ids => supabaseClient
+                    .from("admin_account_security")
+                    .select(
+                        "account_id, account_type, last_password_reset_at"
+                    )
+                    .in("account_id", ids)
+                    .order("account_type", { ascending: true })
+                    .order("account_id", { ascending: true })
+            );
 
             if (securityError) {
 
