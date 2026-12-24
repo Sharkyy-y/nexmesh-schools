@@ -7209,30 +7209,44 @@ if (studentForm) {
 
             if (studentId) {
 
-                const { error } =
-                    await supabaseClient
-                        .from("students")
-                        .update(studentData)
-                        .eq("id", studentId);
+                const {
+                    data: updateData,
+                    error: updateError
+                } = await supabaseClient.functions.invoke(
+                    "update-student",
+                    {
+                        body: {
+                            studentId,
+                            ...studentData
+                        }
+                    }
+                );
 
-
-                if (error) {
-
+                if (updateError) {
                     console.error(
                         "STUDENT UPDATE ERROR:",
-                        error
+                        updateError
                     );
 
                     message.textContent =
-                        "Error saving student: " +
-                        error.message;
+                        updateData?.error ||
+                        updateError.message ||
+                        "Could not update the student record.";
 
                     return;
                 }
 
+                if (!updateData?.success) {
+                    message.textContent =
+                        updateData?.error ||
+                        "Could not update the student record.";
+
+                    return;
+                }
 
                 message.textContent =
-                    "Student updated successfully.";
+                    updateData.message ||
+                    "Student details updated successfully.";
 
             }
 
