@@ -22571,7 +22571,10 @@ const openFeeStatementModal = () => {
     addFeeItemRow();
 
     document.getElementById("feeAcademicYear").value =
-        new Date().getFullYear();
+        new Intl.DateTimeFormat("en-KE", {
+            timeZone: "Africa/Nairobi",
+            year: "numeric"
+        }).format(new Date());
 
     document.getElementById("feePreviousBalance").value = 0;
 
@@ -22712,194 +22715,152 @@ document.getElementById("feePreviousBalance")
 // ==========================================
 
 feeForm?.addEventListener("submit", async function (event) {
-
     event.preventDefault();
 
     const student = window.selectedFeeStudent;
-
-    if (!student) {
-        alert("Please select a student.");
-        return;
-    }
-
     const saveButton = document.getElementById("saveFeeStatement");
 
-    const academicYear = document.getElementById(
-        "feeAcademicYear"
-    ).value.trim();
+    if (!student || !saveButton) {
+        window.alert("Please select a student first.");
+        return;
+    }
 
-    const term = document.getElementById(
-        "feeTerm"
-    ).value;
-
-    const previousBalance = Number(
-        document.getElementById("feePreviousBalance").value
+    const academicYear = document.getElementById("feeAcademicYear").value.trim();
+    const term = document.getElementById("feeTerm").value;
+    const previousBalanceText =
+        document.getElementById("feePreviousBalance").value.trim();
+    const previousBalance = Number(previousBalanceText);
+    const dueDate = document.getElementById("feeDueDate").value || null;
+    const notes = document.getElementById("feeStatementNotes").value.trim();
+    const itemRows = Array.from(
+        document.querySelectorAll("#feeItemsContainer .fee-item-row")
     );
-
-    const dueDate = document.getElementById(
-        "feeDueDate"
-    ).value || null;
-
-    const notes = document.getElementById(
-        "feeStatementNotes"
-    ).value.trim();
-
-    const itemRows = document.querySelectorAll(".fee-item-row");
 
     const feeItems = [];
+    let invalidRow = false;
 
     itemRows.forEach(row => {
+        const descriptionInput = row.querySelector(".fee-item-description");
+        const amountInput = row.querySelector(".fee-item-amount");
+        const description = descriptionInput?.value.trim() || "";
+        const amountText = amountInput?.value.trim() || "";
+        const amount = Number(amountText);
 
-        const description = row.querySelector(
-            ".fee-item-description"
-        ).value.trim();
-
-        const amount = Number(
-            row.querySelector(".fee-item-amount").value
-        );
-
-        if (description && amount > 0) {
-
-            feeItems.push({
-                description,
-                amount
-            });
-
+        if (
+            !description ||
+            description.length > 150 ||
+            !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amountText) ||
+            !Number.isFinite(amount) ||
+            amount <= 0 ||
+            amount > 999999999999
+        ) {
+            invalidRow = true;
+            return;
         }
 
+        feeItems.push({ description, amount });
     });
 
-
-    // VALIDATION
-
-    if (!academicYear || !term) {
-        alert("Please enter the academic year and term.");
+    if (!academicYear || academicYear.length > 20) {
+        window.alert("Enter a valid academic year (maximum 20 characters).");
         return;
     }
 
-    if (!Number.isFinite(previousBalance) || previousBalance < 0) {
-        alert("Please enter a valid previous balance.");
+    if (!["Term 1", "Term 2", "Term 3"].includes(term)) {
+        window.alert("Please choose a valid academic term.");
         return;
     }
 
-    if (feeItems.length === 0) {
-        alert("Please add at least one valid fee charge.");
+    if (
+        !previousBalanceText ||
+        !Number.isFinite(previousBalance) ||
+        previousBalance < 0 ||
+        previousBalance > 999999999999
+    ) {
+        window.alert("Please enter a valid previous balance.");
         return;
     }
 
-    if (feeItems.length !== itemRows.length) {
-        alert("Please complete every fee charge row or remove the empty rows.");
+    if (notes.length > 2000) {
+        window.alert("Fee statement notes must be 2,000 characters or fewer.");
         return;
     }
 
-
-    const totalCharges = feeItems.reduce(
-        (sum, item) => sum + item.amount,
-        0
-    );
+    if (itemRows.length === 0 || invalidRow || feeItems.length !== itemRows.length) {
+        window.alert(
+            "Complete every fee charge with a description and a positive amount (up to two decimal places)."
+        );
+        return;
+    }
 
     saveButton.disabled = true;
     saveButton.textContent = "Saving Statement...";
 
-
     try {
+        const {
+            data: result,
+            error
+        } = await supabaseClient.rpc(
+            "admin_create_fee_statement",
+            {
+                p_student_id: student.id,
+                p_academic_year: academicYear,
+                p_term: term,
+                p_previous_balance: previousBalance,
+                p_due_date: dueDate,
+                p_notes: notes || null,
+                p_items: feeItems
+            }
+        );
 
-        // CREATE STATEMENT
+        if (error) throw error;
 
-        const { data: statement, error: statementError } =
-            await supabaseClient
-                .from("fee_statements")
-                .insert({
-                    student_id: student.id,
-                    academic_year: academicYear,
-                    term: term,
-                    previous_balance: previousBalance,
-                    due_date: dueDate,
-                    notes: notes || null,
-                    created_by: (await supabaseClient.auth.getUser()).data.user?.id
-                })
-                .select()
-                .single();
-
-
-        if (statementError) {
-            throw statementError;
+        if (!result?.success || !result.statement_id) {
+            throw new Error(
+                "The server did not confirm that the fee statement was created."
+            );
         }
 
-
-        // SAVE INDIVIDUAL CHARGES
-
-        const feeItemsToInsert = feeItems.map(item => ({
-            statement_id: statement.id,
-            description: item.description,
-            amount: item.amount
-        }));
-
-
-        const { error: itemsError } = await supabaseClient
-            .from("fee_statement_items")
-            .insert(feeItemsToInsert);
-
-
-        if (itemsError) {
-
-            // Remove incomplete statement if charge insertion fails
-
-            await supabaseClient
-                .from("fee_statements")
-                .delete()
-                .eq("id", statement.id);
-
-            throw itemsError;
-        }
-
-
-        alert(
+        window.alert(
             "Fee statement successfully created for " +
-            student.full_name +
+            (student.full_name || "the selected student") +
             "!\n\nTotal new charges: KSh " +
-            totalCharges.toLocaleString("en-KE")
+            feeItems.reduce((sum, item) => sum + item.amount, 0)
+                .toLocaleString("en-KE", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                })
         );
 
         closeFeeStatementModal();
-
         feeForm.reset();
-
-        feeItemsContainer.innerHTML = "";
-
+        feeItemsContainer.replaceChildren();
         addFeeItemRow();
 
-        // Refresh the selected student's statements
-        if (typeof loadStudentFeeStatements === "function") {
-            await loadStudentFeeStatements(student.id);
-        }
+        await Promise.all([
+            loadStudentFeeStatements(student.id),
+            loadFeeManagementStudents(),
+            loadClassFeeReport()
+        ]);
 
     } catch (error) {
-
         console.error("FEE STATEMENT SAVE ERROR:", error);
 
         if (error.code === "23505") {
-
-            alert(
+            window.alert(
                 "A fee statement already exists for this student, academic year and term."
             );
-
         } else {
-
-            alert(
-                "Unable to save the fee statement: " +
-                (error.message || "Unknown error")
+            window.alert(
+                error.message ||
+                "Unable to save the fee statement. No partial statement was created."
             );
-
         }
 
     } finally {
-
         saveButton.disabled = false;
         saveButton.textContent = "Save Fee Statement";
-
     }
-
 });
 
 // ==========================================
@@ -23636,8 +23597,19 @@ async function openFeePaymentModal(statementId) {
     // Restore the selected statement after resetting the form
     select.value = statement.id;
 
+    const schoolDateParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Nairobi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(new Date());
+
+    const schoolDate = Object.fromEntries(
+        schoolDateParts.map(part => [part.type, part.value])
+    );
+
     document.getElementById("paymentDate").value =
-        new Date().toISOString().split("T")[0];
+        `${schoolDate.year}-${schoolDate.month}-${schoolDate.day}`;
 
     modal.style.display = "flex";
 }
@@ -23668,165 +23640,105 @@ document.getElementById("cancelFeePayment")
 
 document.getElementById("feePaymentForm")
     ?.addEventListener("submit", async function(event) {
+        event.preventDefault();
 
-    event.preventDefault();
+        const statementId = selectedPaymentStatementId;
+        const amountText = document.getElementById("paymentAmount").value.trim();
+        const amount = Number(amountText);
+        const paymentDate = document.getElementById("paymentDate").value;
+        const paymentMethod = document.getElementById("paymentMethod").value;
+        const referenceNumber =
+            document.getElementById("paymentReference").value.trim();
+        const notes = document.getElementById("paymentNotes").value.trim();
+        const saveButton = document.getElementById("saveFeePayment");
 
-    const statementId = selectedPaymentStatementId;
-
-    const amount = Number(
-        document.getElementById("paymentAmount").value
-    );
-
-    const paymentDate = document.getElementById(
-        "paymentDate"
-    ).value;
-
-    const paymentMethod = document.getElementById(
-        "paymentMethod"
-    ).value;
-
-    const referenceNumber = document.getElementById(
-        "paymentReference"
-    ).value.trim();
-
-    const notes = document.getElementById(
-        "paymentNotes"
-    ).value.trim();
-
-    const saveButton = document.getElementById("saveFeePayment");
-
-    if (!statementId) {
-        alert("Please select a fee statement.");
-        return;
-    }
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-        alert("Please enter a valid payment amount.");
-        return;
-    }
-
-    if (!paymentDate || !paymentMethod) {
-        alert("Please complete the payment date and method.");
-        return;
-    }
-
-    saveButton.disabled = true;
-    saveButton.textContent = "Saving Payment...";
-
-    try {
-
-        const { data: userData, error: userError } =
-            await supabaseClient.auth.getUser();
-
-        if (userError) throw userError;
-
-        const { error } = await supabaseClient
-            .from("fee_payments")
-            .insert({
-                statement_id: statementId,
-                amount: amount,
-                payment_date: paymentDate,
-                payment_method: paymentMethod,
-                reference_number: referenceNumber || null,
-                notes: notes || null,
-                recorded_by: userData.user?.id
-            });
-
-        if (error) throw error;
-
-       // ==========================================
-// UPDATE PARENT FEE REMINDERS
-// ==========================================
-
-// LOAD THE FEE STATEMENT
-const { data: feeStatement, error: statementError } =
-    await supabaseClient
-        .from("fee_statements")
-        .select("previous_balance")
-        .eq("id", statementId)
-        .single();
-
-if (statementError) throw statementError;
-
-// LOAD STATEMENT CHARGES
-const { data: statementItems, error: itemsError } =
-    await supabaseClient
-        .from("fee_statement_items")
-        .select("amount")
-        .eq("statement_id", statementId);
-
-if (itemsError) throw itemsError;
-
-const itemTotalNow = (statementItems || []).reduce(
-    (sum, item) => sum + Number(item.amount || 0),
-    0
-);
-
-// LOAD ALL PAYMENTS FOR THIS STATEMENT
-const { data: updatedPayments, error: updatedPaymentsError } =
-    await supabaseClient
-        .from("fee_payments")
-        .select("amount")
-        .eq("statement_id", statementId);
-
-if (updatedPaymentsError) throw updatedPaymentsError;
-
-const totalPaidNow = (updatedPayments || []).reduce(
-    (sum, payment) => sum + Number(payment.amount || 0),
-    0
-);
-
-// CALCULATE NEW OUTSTANDING BALANCE
-const newOutstanding = Math.max(
-    0,
-    Number(feeStatement.previous_balance || 0) +
-    itemTotalNow -
-    totalPaidNow
-);
-
-// UPDATE LINKED PARENT REMINDERS
-const { error: reminderUpdateError } =
-    await supabaseClient
-        .from("parent_fee_reminders")
-        .update({
-            amount: newOutstanding,
-            status: newOutstanding <= 0 ? "resolved" : "active",
-            message: newOutstanding <= 0
-                ? "The fee balance for this statement has been fully paid."
-                : `The updated outstanding fee balance is KSh ${newOutstanding.toLocaleString("en-KE")}.`
-        })
-        .eq("statement_id", statementId);
-
-if (reminderUpdateError) throw reminderUpdateError;
-
-        alert("Payment successfully recorded!");
-
-        const studentId = window.selectedFeeStudent?.id;
-
-        closeFeePaymentModal();
-
-        if (studentId) {
-            await loadStudentFeeStatements(studentId);
+        if (!statementId) {
+            window.alert("Please select a fee statement.");
+            return;
         }
 
-    } catch (error) {
+        if (
+            !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amountText) ||
+            !Number.isFinite(amount) ||
+            amount <= 0 ||
+            amount > 999999999999
+        ) {
+            window.alert("Please enter a valid positive payment amount.");
+            return;
+        }
 
-        console.error("SAVE FEE PAYMENT ERROR:", error);
+        if (!paymentDate || !paymentMethod) {
+            window.alert("Please complete the payment date and method.");
+            return;
+        }
 
-        alert(
-            "Unable to save payment: " +
-            (error.message || "Unknown error")
-        );
+        if (referenceNumber.length > 150 || notes.length > 2000) {
+            window.alert(
+                "The payment reference must be 150 characters or fewer and notes must be 2,000 characters or fewer."
+            );
+            return;
+        }
 
-    } finally {
+        if (!saveButton) return;
 
-        saveButton.disabled = false;
-        saveButton.textContent = "Save Payment";
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving Payment...";
 
-    }
+        try {
+            const {
+                data: result,
+                error
+            } = await supabaseClient.rpc(
+                "admin_record_fee_payment",
+                {
+                    p_statement_id: statementId,
+                    p_amount: amount,
+                    p_payment_date: paymentDate,
+                    p_payment_method: paymentMethod,
+                    p_reference: referenceNumber || null,
+                    p_notes: notes || null
+                }
+            );
 
-});
+            if (error) throw error;
 
+            if (!result?.success || !result.payment_id) {
+                throw new Error(
+                    "The server did not confirm that the payment was recorded."
+                );
+            }
+
+            window.alert(
+                "Payment successfully recorded!\n\nOutstanding balance: KSh " +
+                Number(result.outstanding_balance || 0).toLocaleString("en-KE", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                })
+            );
+
+            const studentId = window.selectedFeeStudent?.id;
+            closeFeePaymentModal();
+
+            const refreshJobs = [loadFeeManagementStudents()];
+            if (studentId) {
+                refreshJobs.push(loadStudentFeeStatements(studentId));
+            }
+
+            await Promise.all(refreshJobs);
+
+        } catch (error) {
+            console.error("SAVE FEE PAYMENT ERROR:", error);
+
+            window.alert(
+                error.message ||
+                "Unable to record the payment. No payment was saved."
+            );
+
+        } finally {
+            saveButton.disabled = false;
+            saveButton.textContent = "Save Payment";
+        }
+    });
 
 // ==========================================
 // PARENT PORTAL - FEE STATEMENTS
