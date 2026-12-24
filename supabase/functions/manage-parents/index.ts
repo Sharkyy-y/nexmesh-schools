@@ -169,6 +169,10 @@ const {
             username?: string;
             phone?: string | null;
             email?: string | null;
+            links?: Array<{
+                student_id?: string;
+                relationship?: string;
+            }>;
         };
 
         try {
@@ -502,6 +506,102 @@ const {
                     success: true,
                     message: "Parent details updated successfully.",
                     parent: updatedParent
+                },
+                200,
+                corsHeaders
+            );
+        }
+
+        // =========================================
+        // ACTION: SYNCHRONIZE A PARENT'S STUDENT LINKS
+        // =========================================
+
+        if (body.action === "sync_links") {
+            const parentId = body.parent_id?.trim();
+
+            if (
+                !parentId ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parentId)
+            ) {
+                return jsonResponse(
+                    { error: "Invalid parent account ID." },
+                    400,
+                    corsHeaders
+                );
+            }
+
+            if (
+                !Array.isArray(body.links) ||
+                body.links.length > 1000 ||
+                body.links.some(link =>
+                    !link ||
+                    typeof link.student_id !== "string" ||
+                    typeof link.relationship !== "string"
+                )
+            ) {
+                return jsonResponse(
+                    { error: "Student links contain invalid details." },
+                    400,
+                    corsHeaders
+                );
+            }
+
+            const {
+                data: linkResult,
+                error: linkError
+            } = await supabase.rpc(
+                "admin_sync_parent_student_links",
+                {
+                    p_admin_id: user.id,
+                    p_school_id: schoolId,
+                    p_verified_aal: claims.aal,
+                    p_parent_id: parentId,
+                    p_links: body.links
+                }
+            );
+
+            if (linkError) {
+                console.error(
+                    "Parent student-link synchronization failed:",
+                    linkError.message
+                );
+
+                if (linkError.code === "42501") {
+                    return jsonResponse(
+                        { error: "Administrator access or MFA verification could not be confirmed." },
+                        403,
+                        corsHeaders
+                    );
+                }
+
+                if (linkError.code === "P0002") {
+                    return jsonResponse(
+                        { error: "The active parent account was not found in this school." },
+                        404,
+                        corsHeaders
+                    );
+                }
+
+                if (linkError.code === "22023") {
+                    return jsonResponse(
+                        { error: linkError.message },
+                        400,
+                        corsHeaders
+                    );
+                }
+
+                return jsonResponse(
+                    { error: "Student links could not be saved." },
+                    500,
+                    corsHeaders
+                );
+            }
+
+            return jsonResponse(
+                {
+                    success: true,
+                    linked_students: linkResult?.linked_students ?? body.links.length,
+                    message: "Parent student links saved successfully."
                 },
                 200,
                 corsHeaders
