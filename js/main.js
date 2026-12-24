@@ -15260,6 +15260,8 @@ async function loadTeacherProfile() {
                     full_name,
                     email,
                     role,
+                    is_active,
+                    school_id,
                     created_at
                 `)
                 .eq(
@@ -15273,10 +15275,21 @@ async function loadTeacherProfile() {
             throw profileError;
         }
 
+        if (
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            throw new Error("An active teacher account could not be verified.");
+        }
+
+        const schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(profile.school_id);
 
         console.log(
-            "Teacher profile:",
-            profile
+            "Teacher profile loaded for school:",
+            profile.school_id
         );
 
 
@@ -15364,11 +15377,12 @@ async function loadTeacherProfile() {
 
                 teacherProfileCreated.textContent =
                     createdDate.toLocaleDateString(
-                        "en-GB",
+                        schoolTimeContext.locale || "en-KE",
                         {
                             day: "numeric",
                             month: "long",
-                            year: "numeric"
+                            year: "numeric",
+                            timeZone: schoolTimeContext.timeZone
                         }
                     );
 
@@ -15468,11 +15482,13 @@ async function loadTeacherProfile() {
                     // CHECK FILE TYPE
                     // ==================================
 
-                    if (
-                        !file.type.startsWith(
-                            "image/"
-                        )
-                    ) {
+                    const allowedPhotoTypes = new Set([
+                        "image/jpeg",
+                        "image/png",
+                        "image/webp"
+                    ]);
+
+                    if (!allowedPhotoTypes.has(file.type)) {
 
                         alert(
                             "Please select an image file."
@@ -15490,12 +15506,12 @@ async function loadTeacherProfile() {
                     // ==================================
 
                     if (
-                        file.size >
-                        5 * 1024 * 1024
+                        file.size <= 0 ||
+                        file.size > 5 * 1024 * 1024
                     ) {
 
                         alert(
-                            "Please choose an image smaller than 5 MB."
+                            "Choose a JPEG, PNG or WebP image smaller than 5 MB."
                         );
 
                         this.value = "";
