@@ -216,9 +216,7 @@ const { data: admin, error: adminError } = await supabase
 
         return response({
             success: false,
-            message: error instanceof Error
-                ? error.message
-                : "An unexpected error occurred."
+            message: "Teacher reactivation failed. Please check the account status and try again."
         }, 500, corsHeaders);
     }
 });
