@@ -28,14 +28,6 @@ function respond(data: unknown, status: number, origin: string) {
     });
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-    return btoa(
-        Array.from(bytes)
-            .map(byte => String.fromCharCode(byte))
-            .join("")
-    );
-}
-
 function generatePassword(): string {
     const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     const lowercase = "abcdefghijkmnopqrstuvwxyz";
@@ -82,64 +74,6 @@ function generatePassword(): string {
     return characters.join("");
 }
 
-function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
-    // Copy bytes into an ArrayBuffer-backed view for strict Web Crypto typings.
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    return buffer;
-}
-
-async function encryptPassword(
-    password: string,
-    studentId: string
-) {
-    const secret = Deno.env.get("PASSWORD_VAULT_KEY");
-
-    if (!secret) {
-        throw new Error("Password vault key is missing.");
-    }
-
-    const keyBytes = Uint8Array.from(
-        atob(secret),
-        character => character.charCodeAt(0)
-    );
-
-    if (keyBytes.length !== 32) {
-        throw new Error("Invalid encryption key.");
-    }
-
-    const key = await crypto.subtle.importKey(
-        "raw",
-        toCryptoBuffer(keyBytes),
-        { name: "AES-GCM" },
-        false,
-        ["encrypt"]
-    );
-
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-
-    const additionalData = new TextEncoder().encode(
-        `student:${studentId}`
-    );
-
-    const encrypted = await crypto.subtle.encrypt(
-        {
-            name: "AES-GCM",
-            iv: toCryptoBuffer(iv),
-            additionalData: toCryptoBuffer(additionalData)
-        },
-        key,
-        toCryptoBuffer(new TextEncoder().encode(password))
-    );
-
-    return {
-        encrypted_password: bytesToBase64(
-            new Uint8Array(encrypted)
-        ),
-        encryption_iv: bytesToBase64(iv)
-    };
-}
-
 Deno.serve(async (req) => {
     const origin = req.headers.get("Origin") || "";
 
@@ -172,17 +106,6 @@ Deno.serve(async (req) => {
             {
                 success: false,
                 error: "Supabase server configuration is missing."
-            },
-            500,
-            origin
-        );
-    }
-
-    if (!Deno.env.get("PASSWORD_VAULT_KEY")) {
-        return respond(
-            {
-                success: false,
-                error: "Password vault configuration is missing."
             },
             500,
             origin
@@ -469,48 +392,8 @@ Deno.serve(async (req) => {
             );
         }
 
-        // ==========================================
-        // ENCRYPT TEMPORARY PASSWORD
-        // ==========================================
-
-        const encrypted = await encryptPassword(
-            temporaryPassword,
-            studentRecordId
-        );
-
+        // Passwords are issued once and are never saved in recoverable form.
         const createdAt = new Date().toISOString();
-
-        // ==========================================
-        // SAVE PASSWORD VAULT
-        // ==========================================
-
-        const {
-            error: vaultError
-        } = await supabaseAdmin
-            .from("admin_password_vault")
-            .upsert(
-                {
-                    account_id: studentRecordId,
-                    account_type: "student",
-                    school_id: schoolId,
-                    encrypted_password:
-                        encrypted.encrypted_password,
-                    encryption_iv:
-                        encrypted.encryption_iv,
-                    key_version: 1,
-                    updated_at: createdAt
-                },
-                {
-                    onConflict: "account_id,account_type"
-                }
-            );
-
-        if (vaultError) {
-            throw new Error(
-                "Password vault creation failed: " +
-                vaultError.message
-            );
-        }
 
         // ==========================================
         // SAVE SECURITY METADATA
@@ -568,12 +451,6 @@ Deno.serve(async (req) => {
             const cleanupTasks = [
                 supabaseAdmin
                     .from("admin_account_security")
-                    .delete()
-                    .eq("account_id", studentRecordId)
-                    .eq("account_type", "student"),
-
-                supabaseAdmin
-                    .from("admin_password_vault")
                     .delete()
                     .eq("account_id", studentRecordId)
                     .eq("account_type", "student"),
