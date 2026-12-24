@@ -5688,6 +5688,31 @@ async function loadAdminTeachers() {
 
         const teacherList = teachers || [];
 
+        const teacherIds = teacherList.map(teacher => teacher.id);
+        const teacherProfileStatuses = new Map();
+
+        if (teacherIds.length) {
+            const {
+                data: teacherProfiles,
+                error: teacherProfilesError
+            } = await supabaseClient
+                .from("profiles")
+                .select("id, role, is_active")
+                .in("id", teacherIds)
+                .eq("role", "teacher");
+
+            if (teacherProfilesError) {
+                throw teacherProfilesError;
+            }
+
+            (teacherProfiles || []).forEach(profile => {
+                teacherProfileStatuses.set(
+                    profile.id,
+                    profile.is_active === true
+                );
+            });
+        }
+
         if (teachersCount) {
             teachersCount.textContent =
                 `${teacherList.length} teacher${teacherList.length === 1 ? "" : "s"}`;
@@ -5709,7 +5734,9 @@ async function loadAdminTeachers() {
 
             card.className = "student-admin-card";
 
-            const isActive = teacher.is_active === true;
+            const isActive =
+                teacher.is_active === true &&
+                teacherProfileStatuses.get(teacher.id) === true;
 
             const initials = teacher.full_name
                 ? teacher.full_name
