@@ -1092,30 +1092,30 @@ async function saveParentStudentLinks() {
         const {
             data,
             error
-        } = await supabaseClient.rpc(
-            "admin_sync_parent_student_links",
+        } = await supabaseClient.functions.invoke(
+            "manage-parents",
             {
-                p_parent_id: parentId,
-                p_links: selectedLinks
+                body: {
+                    action: "sync_links",
+                    parent_id: parentId,
+                    links: selectedLinks
+                }
             }
         );
 
         if (error) {
             console.error("SAVE PARENT STUDENT LINKS ERROR:", error);
 
-            if (error.code === "42501") {
-                throw new Error(
-                    "Administrator access or MFA verification has expired. Please sign in again."
-                );
-            }
-
             throw new Error(
+                data?.error ||
+                error.message ||
                 "Student links could not be saved. Refresh the page and try again."
             );
         }
 
         if (!data || data.success !== true) {
             throw new Error(
+                data?.error ||
                 "The server did not confirm that the student links were saved."
             );
         }
