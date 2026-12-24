@@ -6513,8 +6513,7 @@ document.addEventListener(
 
                 try {
 
-            id="j8x0p4"
-const {
+                    const {
     data,
     error
 } =
@@ -6543,11 +6542,6 @@ const {
                 }
             }
         );
-
-console.log(
-    "CREATE TEACHER DATA:",
-    data
-);
 
 console.log(
     "CREATE TEACHER ERROR:",
@@ -7264,6 +7258,10 @@ else {
         return;
     }
 
+    // Keep the saved record ID in the form so another submit cannot
+    // accidentally create a duplicate student row.
+    document.getElementById("studentId").value = newStudent.id;
+
 
     // ======================================
     // CREATE AUTH ACCOUNT
@@ -7340,23 +7338,48 @@ else {
     temporaryPassword.textContent =
         `Temporary password: ${accountData.temporaryPassword}`;
 
-    message.append(successHeading, loginEmail, temporaryPassword);
+    const copyPasswordButton = document.createElement("button");
+    copyPasswordButton.type = "button";
+    copyPasswordButton.className = "secondary-button";
+    copyPasswordButton.textContent = "Copy Temporary Password";
+    copyPasswordButton.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(accountData.temporaryPassword);
+            copyPasswordButton.textContent = "Password Copied";
+        } catch (error) {
+            window.prompt(
+                "Copy the temporary password and share it securely:",
+                accountData.temporaryPassword
+            );
+        }
+    });
+
+    const loginNote = document.createElement("p");
+    loginNote.textContent =
+        "Save this temporary password now. It will not be stored for later retrieval.";
+
+    message.append(
+        successHeading,
+        loginEmail,
+        temporaryPassword,
+        copyPasswordButton,
+        loginNote
+    );
 
 }
             // Refresh student directory
             await loadAdminStudents();
 
 
-            // Close modal
-            setTimeout(() => {
-
-                closeStudentModal();
-
-                document.getElementById(
-                    "studentForm"
-                ).reset();
-
-            }, 700);
+            // Editing an existing student can close automatically.
+            // Newly created accounts keep one-time login details visible
+            // until the administrator closes the modal.
+            if (studentId) {
+                setTimeout(() => {
+                    closeStudentModal();
+                    document.getElementById("studentForm").reset();
+                }, 700);
+            }
 
         }
     );
