@@ -17860,13 +17860,91 @@ async function loadAdminTimetableOptions() {
     const teacherFilter =
         document.getElementById("filterTimetableTeacher");
 
+    const classSelect =
+        document.getElementById("timetableClass");
+
+    if (classSelect) {
+        const currentClass = classSelect.value;
+
+        const [
+            { data: studentClassRows, error: studentClassError },
+            { data: existingTimetableRows, error: timetableClassError }
+        ] = await Promise.all([
+            nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("students")
+                    .select("id, class_name")
+                    .eq("school_id", adminTimetableSchoolId)
+                    .eq("is_active", true)
+                    .not("class_name", "is", null)
+                    .order("class_name", { ascending: true })
+                    .order("id", { ascending: true })
+            ),
+            nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("timetable")
+                    .select("id, class_name")
+                    .eq("school_id", adminTimetableSchoolId)
+                    .order("class_name", { ascending: true })
+                    .order("id", { ascending: true })
+            )
+        ]);
+
+        if (studentClassError || timetableClassError) {
+            console.error(
+                "TIMETABLE CLASS OPTIONS ERROR:",
+                studentClassError || timetableClassError
+            );
+            classSelect.replaceChildren();
+            const errorOption = document.createElement("option");
+            errorOption.value = "";
+            errorOption.textContent = "Could not load school classes";
+            classSelect.appendChild(errorOption);
+            classSelect.disabled = true;
+            return;
+        }
+
+        const classNames = Array.from(new Set([
+            ...(studentClassRows || []),
+            ...(existingTimetableRows || [])
+        ].map(row => String(row.class_name || "").trim()).filter(Boolean)))
+            .sort((a, b) => a.localeCompare(b, undefined, {
+                numeric: true,
+                sensitivity: "base"
+            }));
+
+        classSelect.replaceChildren();
+
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = classNames.length
+            ? "Select class"
+            : "No classes found — add students first";
+        classSelect.appendChild(placeholder);
+        classSelect.disabled = classNames.length === 0;
+
+        classNames.forEach(className => {
+            const option = document.createElement("option");
+            option.value = className;
+            option.textContent = className;
+            classSelect.appendChild(option);
+        });
+
+        if (classNames.includes(currentClass)) {
+            classSelect.value = currentClass;
+        }
+    }
+
     const { data: teachers, error: teacherError } =
-        await supabaseClient
-            .from("teachers")
-            .select("id, full_name")
-            .eq("school_id", adminTimetableSchoolId)
-            .eq("is_active", true)
-            .order("full_name");
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teachers")
+                .select("id, full_name")
+                .eq("school_id", adminTimetableSchoolId)
+                .eq("is_active", true)
+                .order("full_name")
+                .order("id", { ascending: true })
+        );
 
     if (teacherError) {
         console.error("Teacher loading error:", teacherError);
@@ -17889,12 +17967,15 @@ async function loadAdminTimetableOptions() {
         const {
             data: teacherProfiles,
             error: teacherProfilesError
-        } = await supabaseClient
-            .from("profiles")
-            .select("id, is_active")
-            .in("id", teacherIds)
-            .eq("role", "teacher")
-            .eq("school_id", adminTimetableSchoolId);
+        } = await nexmeshFetchInChunks(
+            teacherIds,
+            ids => supabaseClient
+                .from("profiles")
+                .select("id, is_active")
+                .in("id", ids)
+                .eq("role", "teacher")
+                .eq("school_id", adminTimetableSchoolId)
+        );
 
         if (teacherProfilesError) {
             console.error(
@@ -17946,11 +18027,14 @@ async function loadAdminTimetableOptions() {
 
 
     const { data: subjects, error: subjectError } =
-        await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .eq("school_id", adminTimetableSchoolId)
-            .order("name");
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("subjects")
+                .select("id, name, code")
+                .eq("school_id", adminTimetableSchoolId)
+                .order("name")
+                .order("id", { ascending: true })
+        );
 
     if (subjectError) {
         console.error("Subject loading error:", subjectError);
