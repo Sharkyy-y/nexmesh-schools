@@ -18115,33 +18115,27 @@ async function saveAdminTimetableLesson(event) {
         item => item.id === teacherId
     );
 
+    const subject = adminTimetableSubjects.find(
+        item => item.id === subjectId
+    );
+
     const lesson = {
-
         class_name:
-            document.getElementById("timetableClass").value,
-
+            document.getElementById("timetableClass").value.trim(),
         teacher_id: teacherId,
-
         teacher_name: teacher?.full_name || "",
-
         subject_id: subjectId,
-
         day_of_week:
             document.getElementById("timetableDay").value,
-
         start_time:
             document.getElementById("timetableStart").value,
-
         end_time:
             document.getElementById("timetableEnd").value,
-
         room:
             document.getElementById("timetableRoom").value.trim(),
 
-        // This value is loaded from the authenticated admin profile,
-        // never from a user-editable form field.
+        // Loaded from the authenticated administrator profile.
         school_id: adminTimetableSchoolId
-
     };
 
     if (!adminTimetableSchoolId) {
@@ -18150,15 +18144,28 @@ async function saveAdminTimetableLesson(event) {
         return;
     }
 
-    if (!teacherId || !subjectId || !teacher) {
+    if (!lesson.class_name || !SCHOOL_DAYS.includes(lesson.day_of_week)) {
         message.textContent =
-            "Please select an active teacher and subject.";
+            "Please choose a valid class and school day.";
         return;
     }
 
-    if (lesson.end_time <= lesson.start_time) {
+    if (!teacherId || !subjectId || !teacher || !subject) {
+        message.textContent =
+            "Please select an active teacher and a valid subject.";
+        return;
+    }
+
+    if (!lesson.start_time || !lesson.end_time ||
+        lesson.end_time <= lesson.start_time) {
         message.textContent =
             "The ending time must be later than the starting time.";
+        return;
+    }
+
+    if (lesson.room.length > 80) {
+        message.textContent =
+            "The room name must be 80 characters or fewer.";
         return;
     }
 
@@ -18171,49 +18178,57 @@ async function saveAdminTimetableLesson(event) {
     const saveButton =
         document.getElementById("saveTimetableLesson");
 
+    const wasEditing = Boolean(editingTimetableId);
+
     saveButton.disabled = true;
     saveButton.textContent = "Saving...";
 
-    let result;
+    try {
+        let result;
 
-    if (editingTimetableId) {
+        if (wasEditing) {
+            result = await supabaseClient
+                .from("timetable")
+                .update(lesson)
+                .eq("id", editingTimetableId)
+                .eq("school_id", adminTimetableSchoolId)
+                .select("id")
+                .maybeSingle();
+        } else {
+            result = await supabaseClient
+                .from("timetable")
+                .insert([lesson])
+                .select("id")
+                .single();
+        }
 
-        result = await supabaseClient
-            .from("timetable")
-            .update(lesson)
-            .eq("id", editingTimetableId)
-            .eq("school_id", adminTimetableSchoolId);
+        if (result.error) {
+            throw result.error;
+        }
 
-    } else {
+        if (!result.data?.id) {
+            throw new Error(
+                "No timetable lesson was changed. It may have been removed or your access may have changed."
+            );
+        }
 
-        result = await supabaseClient
-            .from("timetable")
-            .insert([lesson]);
+        message.textContent = wasEditing
+            ? "Lesson updated successfully!"
+            : "Lesson added successfully!";
 
-    }
+        resetAdminTimetableForm();
+        await loadAdminTimetable();
 
-    saveButton.disabled = false;
-    saveButton.textContent = "Add Lesson";
-
-    if (result.error) {
-
-        console.error("Timetable save error:", result.error);
-
+    } catch (error) {
+        console.error("TIMETABLE SAVE ERROR:", error);
         message.textContent =
-            "Could not save lesson: " + result.error.message;
-
-        return;
+            error.message || "The timetable lesson could not be saved.";
+    } finally {
+        saveButton.disabled = false;
+        saveButton.textContent =
+            editingTimetableId ? "Update Lesson" : "Add Lesson";
     }
-
-    message.textContent = editingTimetableId
-        ? "Lesson updated successfully!"
-        : "Lesson added successfully!";
-
-    resetAdminTimetableForm();
-
-    await loadAdminTimetable();
 }
-
 
 // EDIT LESSON
 function editAdminTimetableLesson(id) {
@@ -18264,30 +18279,43 @@ function editAdminTimetableLesson(id) {
 // DELETE LESSON
 async function deleteAdminTimetableLesson(id) {
 
+    if (!adminTimetableSchoolId) {
+        alert("Your school could not be verified. Refresh the page and try again.");
+        return;
+    }
+
     const confirmed = confirm(
         "Are you sure you want to delete this lesson?"
     );
 
     if (!confirmed) return;
 
-    const { error } = await supabaseClient
-        .from("timetable")
-        .delete()
-        .eq("id", id)
-        .eq("school_id", adminTimetableSchoolId);
+    try {
+        const { data, error } = await supabaseClient
+            .from("timetable")
+            .delete()
+            .eq("id", id)
+            .eq("school_id", adminTimetableSchoolId)
+            .select("id")
+            .maybeSingle();
 
-    if (error) {
+        if (error) throw error;
 
-        console.error("Timetable delete error:", error);
+        if (!data?.id) {
+            throw new Error(
+                "The lesson was not deleted. It may have been removed or your access may have changed."
+            );
+        }
 
-        alert("Could not delete lesson: " + error.message);
+        await loadAdminTimetable();
 
-        return;
+    } catch (error) {
+        console.error("TIMETABLE DELETE ERROR:", error);
+        alert(
+            error.message || "The timetable lesson could not be deleted."
+        );
     }
-
-    await loadAdminTimetable();
 }
-
 
 // RESET FORM
 function resetAdminTimetableForm() {
