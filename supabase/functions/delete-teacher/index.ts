@@ -331,10 +331,7 @@ const {
 
         return jsonResponse({
             success: false,
-            error:
-                error instanceof Error
-                    ? error.message
-                    : "Unexpected server error."
+            error: "An unexpected server error occurred. Please try again."
         }, 500, corsHeaders);
     }
 });
