@@ -6504,7 +6504,7 @@ alert(
     "Temporary Password: " +
     data.temporaryPassword +
     "\n\n" +
-    "The password has also been saved in the teacher directory."
+    "The temporary password is shown once only. It is not saved in the directory. Share it securely and ask the teacher to change it after signing in."
 );
 
 
@@ -7079,11 +7079,22 @@ else {
     // SHOW LOGIN DETAILS
     // ======================================
 
-    message.innerHTML = `
-        <strong>Student added successfully!</strong><br>
-        Login email: ${accountData.student.email}<br>
-        Temporary password: ${accountData.student.temporary_password}
-    `;
+    message.replaceChildren();
+
+    const successHeading = document.createElement("strong");
+    successHeading.textContent = "Student added successfully!";
+
+    message.append(
+        successHeading,
+        document.createElement("br"),
+        document.createTextNode(
+            `Login email: ${accountData.student.email}`
+        ),
+        document.createElement("br"),
+        document.createTextNode(
+            `Temporary password: ${accountData.student.temporary_password}`
+        )
+    );
 
 }
             // Refresh student directory
@@ -15404,56 +15415,6 @@ async function loadAdminCredentials() {
         const studentList = students || [];
         const teacherList = teachers || [];
 
-        // FETCH SAVED PASSWORDS
-        const {
-            data: credentialData,
-            error: credentialError
-        } = await supabaseClient.functions.invoke(
-            "get-admin-credentials",
-            {
-                method: "POST",
-                body: {}
-            }
-        );
-
-        if (credentialError) {
-
-            console.error(
-                "PASSWORD RETRIEVAL ERROR:",
-                credentialError
-            );
-
-            throw new Error(
-                "Could not retrieve saved passwords. Check the get-admin-credentials function."
-            );
-        }
-
-        const savedCredentials =
-            credentialData?.credentials || [];
-
-        const passwordMap = {};
-
-        savedCredentials.forEach(record => {
-
-            const accountId =
-                record.account_id || record.id;
-
-            const accountType =
-                record.account_type || record.type;
-
-            if (accountId && accountType) {
-
-                passwordMap[
-                    `${accountType}:${accountId}`
-                ] = {
-                    password: record.password,
-                    updated_at: record.updated_at
-                };
-
-            }
-
-        });
-
         // FETCH PASSWORD RESET DATES
         const accountIds = [
             ...studentList.map(s => s.id),
@@ -15602,12 +15563,7 @@ async function loadAdminCredentials() {
             const accountKey =
                 `${account.type}:${account.id}`;
 
-            const savedPassword =
-                passwordMap[accountKey]?.password || "";
-
-            const resetDate =
-                resetDates[accountKey] ||
-                passwordMap[accountKey]?.updated_at;
+            const resetDate = resetDates[accountKey];
 
             const formattedDate = resetDate
                 ? new Date(resetDate).toLocaleString()
@@ -15649,40 +15605,13 @@ async function loadAdminCredentials() {
                     </span>
 
                     <p>
-                        <strong>Saved Password</strong>
+                        <strong>Password management</strong>
                     </p>
 
-                    ${
-                        savedPassword
-                        ? `
-                            <div class="saved-password-box">
-
-                                <code class="saved-password-text"
-                                    data-password="${escapeCredentialHTML(savedPassword)}">
-                                    •••••••••
-                                </code>
-
-                                <button
-                                    type="button"
-                                    class="toggle-saved-password"
-                                    title="Show or hide password">
-                                    <span>Show</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    class="copy-saved-password">
-                                    <span>Copy</span>
-                                </button>
-
-                            </div>
-                        `
-                        : `
-                            <p class="no-account-text">
-                                No saved password. Reset password to generate one.
-                            </p>
-                        `
-                    }
+                    <p class="no-account-text">
+                        Current passwords are never stored or displayed here.
+                        Use Reset Password to issue a new temporary password when needed.
+                    </p>
 
                     <p class="credential-reset-date">
                         <strong>Last password reset:</strong><br>
@@ -15708,72 +15637,6 @@ async function loadAdminCredentials() {
                 </div>
 
             `;
-
-            // SHOW / HIDE PASSWORD
-            const toggleButton =
-                card.querySelector(".toggle-saved-password");
-
-            const passwordText =
-                card.querySelector(".saved-password-text");
-
-            if (toggleButton && passwordText) {
-
-                let passwordVisible = false;
-
-                toggleButton.addEventListener("click", () => {
-
-                    passwordVisible = !passwordVisible;
-
-                    passwordText.textContent =
-                        passwordVisible
-                            ? passwordText.dataset.password
-                            : "•••••••••";
-
-                    toggleButton.querySelector("span").textContent =
-                        passwordVisible ? "Hide" : "Show";
-
-                });
-
-            }
-
-            // COPY PASSWORD
-            const copyButton =
-                card.querySelector(".copy-saved-password");
-
-            if (copyButton && savedPassword) {
-
-                copyButton.addEventListener(
-                    "click",
-                    async () => {
-
-                        try {
-
-                            await navigator.clipboard.writeText(
-                                savedPassword
-                            );
-
-                            copyButton.querySelector("span").textContent =
-                                "Copied!";
-
-                            setTimeout(() => {
-
-                                copyButton.querySelector("span").textContent =
-                                    "Copy";
-
-                            }, 1500);
-
-                        } catch (error) {
-
-                            alert(
-                                "Could not copy password. Please select and copy it manually."
-                            );
-
-                        }
-
-                    }
-                );
-
-            }
 
             // RESET PASSWORD
             const resetButton =
