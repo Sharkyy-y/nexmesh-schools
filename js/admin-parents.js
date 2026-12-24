@@ -277,6 +277,12 @@ function addParentDirectoryStyles() {
 // ==========================================
 
 async function loadAdminParents() {
+    const accessPromise = window.nexmeshAdminAccessPromise;
+
+    if (accessPromise && !(await accessPromise)) {
+        return;
+    }
+
     const container = parentElement("parentsContainer");
     const refreshButton = parentElement("refreshParentsButton");
     const message = parentElement("parentsDirectoryMessage");
@@ -928,12 +934,15 @@ async function openManageParentLinksModal(parentId, triggerButton) {
         adminParentLinkState.schoolId = schoolId;
 
         const [studentsResult, linksResult] = await Promise.all([
-            supabaseClient
-                .from("students")
-                .select("id, full_name, admission_number, class_name, is_active")
-                .eq("school_id", schoolId)
-                .order("class_name", { ascending: true })
-                .order("full_name", { ascending: true }),
+            nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("students")
+                    .select("id, full_name, admission_number, class_name, is_active")
+                    .eq("school_id", schoolId)
+                    .order("class_name", { ascending: true })
+                    .order("full_name", { ascending: true })
+                    .order("id", { ascending: true })
+            ),
 
             supabaseClient
                 .from("parent_students")
