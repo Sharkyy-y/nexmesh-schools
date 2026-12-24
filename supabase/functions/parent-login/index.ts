@@ -39,8 +39,8 @@ function response(
 }
 
 
-async function hashLoginIdentifier(identifier: string): Promise<string> {
-    const normalized = identifier.trim().toLowerCase();
+async function hashLoginIdentifier(identifier: string, sourceIp: string): Promise<string> {
+    const normalized = `${identifier.trim().toLowerCase()}|${sourceIp}`;
     const bytes = new TextEncoder().encode(normalized);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
@@ -125,19 +125,43 @@ Deno.serve(async request => {
             );
         }
 
-        const identifierHash = await hashLoginIdentifier(identifier);
-        const { data: allowedToAttempt, error: limitCheckError } =
+        // Cloudflare overwrites cf-connecting-ip on the hosted Supabase path.
+        // Never use the client-spoofable first value of X-Forwarded-For here.
+        const clientIp = request.headers.get("cf-connecting-ip")?.trim() || "unknown";
+        const identifierIpHash = await hashLoginIdentifier(identifier, clientIp);
+        const { data: allowedIdentifierIp, error: identifierLimitError } =
             await adminClient.rpc("parent_login_rate_limit_start", {
-                p_identifier_hash: identifierHash
+                p_identifier_hash: identifierIpHash,
+                p_max_attempts: 10
             });
 
-        if (limitCheckError) {
-            console.error("Parent login rate-limit check failed:", limitCheckError.message);
+        if (identifierLimitError) {
+            console.error("Parent login identifier/IP throttle failed:", identifierLimitError.message);
             return response({ error: "Sign-in is temporarily unavailable. Please try again shortly." }, 503, headers);
         }
 
-        if (allowedToAttempt !== true) {
+        if (allowedIdentifierIp !== true) {
             return response({ error: "Too many sign-in attempts. Please wait 15 minutes before trying again." }, 429, headers);
+        }
+
+        if (clientIp !== "unknown") {
+            const ipBytes = new TextEncoder().encode(`ip|${clientIp}`);
+            const ipDigest = await crypto.subtle.digest("SHA-256", ipBytes);
+            const ipHash = Array.from(new Uint8Array(ipDigest), value => value.toString(16).padStart(2, "0")).join("");
+            const { data: allowedIp, error: ipLimitError } =
+                await adminClient.rpc("parent_login_rate_limit_start", {
+                    p_identifier_hash: ipHash,
+                    p_max_attempts: 60
+                });
+
+            if (ipLimitError) {
+                console.error("Parent login IP throttle failed:", ipLimitError.message);
+                return response({ error: "Sign-in is temporarily unavailable. Please try again shortly." }, 503, headers);
+            }
+
+            if (allowedIp !== true) {
+                return response({ error: "Too many sign-in requests from this network. Please wait 15 minutes before trying again." }, 429, headers);
+            }
         }
 
         let query = adminClient
@@ -233,7 +257,13 @@ Deno.serve(async request => {
             );
         }
 
-        await adminClient.rpc("parent_login_rate_limit_clear", { p_identifier_hash: identifierHash });
+        await adminClient.rpc("parent_login_rate_limit_clear", { p_identifier_hash: identifierIpHash });
+        if (clientIp !== "unknown") {
+            const ipBytes = new TextEncoder().encode(`ip|${clientIp}`);
+            const ipDigest = await crypto.subtle.digest("SHA-256", ipBytes);
+            const ipHash = Array.from(new Uint8Array(ipDigest), value => value.toString(16).padStart(2, "0")).join("");
+            await adminClient.rpc("parent_login_rate_limit_clear", { p_identifier_hash: ipHash });
+        }
 
         return response(
             {
