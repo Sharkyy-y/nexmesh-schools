@@ -200,6 +200,38 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
     };
 }
 
+async function nexmeshGetCurrentAdminSchoolTimeContext() {
+    const {
+        data: { user },
+        error: userError
+    } = await supabaseClient.auth.getUser();
+
+    if (userError || !user) {
+        throw new Error("Your administrator session could not be verified.");
+    }
+
+    const {
+        data: profile,
+        error: profileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        profileError ||
+        !profile ||
+        profile.role !== "admin" ||
+        profile.is_active !== true ||
+        !profile.school_id
+    ) {
+        throw new Error("Your school settings could not be verified.");
+    }
+
+    return nexmeshGetSchoolTimeContext(profile.school_id);
+}
+
 function nexmeshStudentPhotoStoragePath(value) {
     const rawValue = String(value ?? "").trim();
     if (!rawValue) return "";
@@ -8259,22 +8291,22 @@ async function loadAdminAttendance() {
 
 
     // ======================================
-    // TODAY
+    // TODAY IN THIS SCHOOL'S TIMEZONE
     // ======================================
 
-    const todayParts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Africa/Nairobi",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-    }).formatToParts(new Date());
+    let schoolTimeContext;
 
-    const todayValues = Object.fromEntries(
-        todayParts.map(part => [part.type, part.value])
-    );
+    try {
+        schoolTimeContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+    } catch (error) {
+        console.error("ADMIN ATTENDANCE SCHOOL TIME ERROR:", error);
+        container.innerHTML =
+            "<p>Unable to verify this school's date settings. Please refresh and try again.</p>";
+        return;
+    }
 
-    const today =
-        `${todayValues.year}-${todayValues.month}-${todayValues.day}`;
+    const today = schoolTimeContext.today;
 
 
     // ======================================
@@ -17664,6 +17696,7 @@ const SCHOOL_DAYS = [
 let adminTimetableLessons = [];
 let adminTimetableTeachers = [];
 let adminTimetableSubjects = [];
+let adminTimetableSchoolId = null;
 let editingTimetableId = null;
 
 
@@ -17733,6 +17766,7 @@ async function loadAdminTimetableOptions() {
         await supabaseClient
             .from("teachers")
             .select("id, full_name")
+            .eq("school_id", adminTimetableSchoolId)
             .eq("is_active", true)
             .order("full_name");
 
@@ -17761,7 +17795,8 @@ async function loadAdminTimetableOptions() {
             .from("profiles")
             .select("id, is_active")
             .in("id", teacherIds)
-            .eq("role", "teacher");
+            .eq("role", "teacher")
+            .eq("school_id", adminTimetableSchoolId);
 
         if (teacherProfilesError) {
             console.error(
@@ -17816,6 +17851,7 @@ async function loadAdminTimetableOptions() {
         await supabaseClient
             .from("subjects")
             .select("id, name, code")
+            .eq("school_id", adminTimetableSchoolId)
             .order("name");
 
     if (subjectError) {
@@ -17845,9 +17881,16 @@ async function loadAdminTimetable() {
 
     container.innerHTML = "<p>Loading timetable...</p>";
 
+    if (!adminTimetableSchoolId) {
+        container.textContent =
+            "Your school could not be verified. Please refresh the page.";
+        return;
+    }
+
     const { data, error } = await supabaseClient
         .from("timetable")
-        .select("*");
+        .select("*")
+        .eq("school_id", adminTimetableSchoolId);
 
     if (error) {
         console.error("Timetable loading error:", error);
@@ -18093,13 +18136,23 @@ async function saveAdminTimetableLesson(event) {
             document.getElementById("timetableEnd").value,
 
         room:
-            document.getElementById("timetableRoom").value.trim()
+            document.getElementById("timetableRoom").value.trim(),
+
+        // This value is loaded from the authenticated admin profile,
+        // never from a user-editable form field.
+        school_id: adminTimetableSchoolId
 
     };
 
-    if (!teacherId || !subjectId) {
+    if (!adminTimetableSchoolId) {
         message.textContent =
-            "Please select a teacher and subject.";
+            "Your school could not be verified. Refresh the page and try again.";
+        return;
+    }
+
+    if (!teacherId || !subjectId || !teacher) {
+        message.textContent =
+            "Please select an active teacher and subject.";
         return;
     }
 
@@ -18128,7 +18181,8 @@ async function saveAdminTimetableLesson(event) {
         result = await supabaseClient
             .from("timetable")
             .update(lesson)
-            .eq("id", editingTimetableId);
+            .eq("id", editingTimetableId)
+            .eq("school_id", adminTimetableSchoolId);
 
     } else {
 
@@ -18219,7 +18273,8 @@ async function deleteAdminTimetableLesson(id) {
     const { error } = await supabaseClient
         .from("timetable")
         .delete()
-        .eq("id", id);
+        .eq("id", id)
+        .eq("school_id", adminTimetableSchoolId);
 
     if (error) {
 
@@ -18255,8 +18310,49 @@ function resetAdminTimetableForm() {
 // INITIALISE ADMIN TIMETABLE
 async function initialiseAdminTimetable() {
 
-    await loadAdminTimetableOptions();
+    const accessPromise = window.nexmeshAdminAccessPromise;
 
+    if (accessPromise && !(await accessPromise)) {
+        return;
+    }
+
+    const {
+        data: { user },
+        error: userError
+    } = await supabaseClient.auth.getUser();
+
+    if (userError || !user) {
+        window.location.replace("login.html");
+        return;
+    }
+
+    const {
+        data: adminProfile,
+        error: adminProfileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        adminProfileError ||
+        !adminProfile ||
+        adminProfile.role !== "admin" ||
+        adminProfile.is_active !== true ||
+        !adminProfile.school_id
+    ) {
+        const message = document.getElementById("timetableFormMessage");
+        if (message) {
+            message.textContent =
+                "Active administrator and school access could not be verified.";
+        }
+        return;
+    }
+
+    adminTimetableSchoolId = adminProfile.school_id;
+
+    await loadAdminTimetableOptions();
     await loadAdminTimetable();
 
     document.getElementById("adminTimetableForm")
@@ -22555,27 +22651,33 @@ const feeItemsContainer = document.getElementById("feeItemsContainer");
 // OPEN AND CLOSE MODAL
 // ==========================================
 
-const openFeeStatementModal = () => {
+const openFeeStatementModal = async () => {
 
     if (!window.selectedFeeStudent) {
         alert("Please select a student first.");
         return;
     }
 
+    let schoolTimeContext;
+
+    try {
+        schoolTimeContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+    } catch (error) {
+        console.error("FEE STATEMENT SCHOOL TIME ERROR:", error);
+        alert("The school's academic date settings could not be verified. Please refresh and try again.");
+        return;
+    }
+
     document.getElementById("feeModalStudentName").textContent =
-    window.selectedFeeStudent.full_name || "Selected Student";
+        window.selectedFeeStudent.full_name || "Selected Student";
 
     feeForm.reset();
-
-    feeItemsContainer.innerHTML = "";
-
+    feeItemsContainer.replaceChildren();
     addFeeItemRow();
 
     document.getElementById("feeAcademicYear").value =
-        new Intl.DateTimeFormat("en-KE", {
-            timeZone: "Africa/Nairobi",
-            year: "numeric"
-        }).format(new Date());
+        schoolTimeContext.today.slice(0, 4);
 
     document.getElementById("feePreviousBalance").value = 0;
 
@@ -22891,7 +22993,8 @@ async function openFeeStatementPrintView(
     let schoolName = "Nexmesh Skools";
     let currencyCode = "KES";
     let locale = "en-KE";
-    let schoolTimeZone = "Africa/Nairobi";
+    let schoolTimeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
     try {
         const {
@@ -23567,9 +23670,16 @@ async function openFeePaymentModal(statementId) {
 
     if (!modal || !select) return;
 
-    selectedPaymentStatementId = statementId;
+    let schoolTimeContext;
 
-    select.innerHTML = "";
+    try {
+        schoolTimeContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+    } catch (error) {
+        console.error("FEE PAYMENT SCHOOL TIME ERROR:", error);
+        alert("The school's payment date settings could not be verified. Please refresh and try again.");
+        return;
+    }
 
     const { data: statement, error } = await supabaseClient
         .from("fee_statements")
@@ -23583,38 +23693,25 @@ async function openFeePaymentModal(statementId) {
         return;
     }
 
-    const option = document.createElement("option");
+    selectedPaymentStatementId = statement.id;
+    select.replaceChildren();
 
+    const option = document.createElement("option");
     option.value = statement.id;
     option.textContent =
         statement.academic_year + " — " + statement.term;
-
     option.selected = true;
-
     select.appendChild(option);
 
     document.getElementById("feePaymentForm").reset();
 
-    // Restore the selected statement after resetting the form
+    // Restore the selected statement after resetting the form.
     select.value = statement.id;
-
-    const schoolDateParts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Africa/Nairobi",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-    }).formatToParts(new Date());
-
-    const schoolDate = Object.fromEntries(
-        schoolDateParts.map(part => [part.type, part.value])
-    );
-
     document.getElementById("paymentDate").value =
-        `${schoolDate.year}-${schoolDate.month}-${schoolDate.day}`;
+        schoolTimeContext.today;
 
     modal.style.display = "flex";
 }
-
 
 // ==========================================
 // CLOSE PAYMENT MODAL
