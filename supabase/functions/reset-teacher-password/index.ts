@@ -83,79 +83,6 @@ function generatePassword(): string {
     return characters.join("");
 }
 
-function base64ToBytes(value: string) {
-    return Uint8Array.from(
-        atob(value),
-        character => character.charCodeAt(0)
-    );
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-    return btoa(
-        Array.from(bytes)
-            .map(byte => String.fromCharCode(byte))
-            .join("")
-    );
-}
-
-function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
-    // Copy bytes into an ArrayBuffer-backed view for strict Web Crypto typings.
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    return buffer;
-}
-
-async function encryptPassword(
-    password: string,
-    accountId: string,
-    accountType: string
-) {
-    const secret = Deno.env.get("PASSWORD_VAULT_KEY");
-
-    if (!secret) {
-        throw new Error("Password vault key is missing.");
-    }
-
-    const rawKey = base64ToBytes(secret);
-
-    if (rawKey.length !== 32) {
-        throw new Error("Invalid password vault key.");
-    }
-
-    const key = await crypto.subtle.importKey(
-        "raw",
-        toCryptoBuffer(rawKey),
-        "AES-GCM",
-        false,
-        ["encrypt"]
-    );
-
-    const iv = crypto.getRandomValues(
-        new Uint8Array(12)
-    );
-
-    const additionalData = new TextEncoder().encode(
-        `${accountType}:${accountId}`
-    );
-
-    const encrypted = await crypto.subtle.encrypt(
-        {
-            name: "AES-GCM",
-            iv: toCryptoBuffer(iv),
-            additionalData: toCryptoBuffer(additionalData)
-        },
-        key,
-        toCryptoBuffer(new TextEncoder().encode(password))
-    );
-
-    return {
-        encrypted_password: bytesToBase64(
-            new Uint8Array(encrypted)
-        ),
-        encryption_iv: bytesToBase64(iv)
-    };
-}
-
 Deno.serve(async (req) => {
     const origin = req.headers.get("Origin");
 
@@ -199,13 +126,6 @@ Deno.serve(async (req) => {
             return jsonResponse({
                 success: false,
                 error: "Server configuration is missing."
-            }, 500, origin);
-        }
-
-        if (!Deno.env.get("PASSWORD_VAULT_KEY")) {
-            return jsonResponse({
-                success: false,
-                error: "Password vault configuration is missing."
             }, 500, origin);
         }
 
@@ -334,16 +254,8 @@ Deno.serve(async (req) => {
             }, 403, origin);
         }
 
-        // GENERATE AND ENCRYPT PASSWORD
-
+        // Issue a one-time temporary password without persisting its value.
         const temporaryPassword = generatePassword();
-
-        const encrypted = await encryptPassword(
-            temporaryPassword,
-            teacher.id,
-            "teacher"
-        );
-
         const resetTime = new Date().toISOString();
 
         // UPDATE SUPABASE AUTH PASSWORD
@@ -370,43 +282,6 @@ Deno.serve(async (req) => {
                     passwordError?.message ||
                     "Teacher password could not be reset."
             }, 400, origin);
-        }
-
-        // SAVE ENCRYPTED PASSWORD
-
-        const {
-            error: vaultError
-        } = await supabase
-            .from("admin_password_vault")
-            .upsert(
-                {
-                    account_id: teacher.id,
-                    account_type: "teacher",
-                    school_id: schoolId,
-                    encrypted_password:
-                        encrypted.encrypted_password,
-                    encryption_iv:
-                        encrypted.encryption_iv,
-                    key_version: 1,
-                    updated_at: resetTime
-                },
-                {
-                    onConflict:
-                        "account_id,account_type"
-                }
-            );
-
-        if (vaultError) {
-            console.error(
-                "TEACHER PASSWORD VAULT ERROR:",
-                vaultError
-            );
-
-            return jsonResponse({
-                success: false,
-                error:
-                    "The password changed, but encrypted storage failed. Contact the administrator immediately."
-            }, 500, origin);
         }
 
         // SAVE SECURITY METADATA
