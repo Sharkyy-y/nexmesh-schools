@@ -12986,6 +12986,18 @@ async function createTeacherAssignment() {
         return;
     }
 
+    if (
+        className.length > 100 ||
+        title.length > 150 ||
+        description.length > 5000 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+    ) {
+        message.textContent =
+            "Class names must be 100 characters or fewer, titles 150, descriptions 5,000, and the due date must be valid.";
+        message.style.color = "#b91c1c";
+        return;
+    }
+
     const allowedClasses =
         teacherAssignmentClassesBySubject.get(subjectId) || [];
 
@@ -13003,6 +13015,12 @@ async function createTeacherAssignment() {
     }
 
 
+    const editingId =
+        form.dataset.editingId;
+
+    const submitButton =
+        form.querySelector('button[type="submit"]');
+
     const assignmentData = {
 
         subject_id: subjectId,
@@ -13018,11 +13036,14 @@ async function createTeacherAssignment() {
     };
 
 
+    if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = editingId
+            ? "Saving Changes..."
+            : "Creating Assignment...";
+    }
+
     try {
-
-        const editingId =
-            form.dataset.editingId;
-
 
         // ======================================
         // UPDATE
@@ -13031,20 +13052,21 @@ async function createTeacherAssignment() {
         if (editingId) {
 
             const {
+                data: updatedAssignment,
                 error
             } = await supabaseClient
                 .from("assignments")
-                .update(
-                    assignmentData
-                )
-                .eq(
-                    "id",
-                    editingId
+                .update(assignmentData)
+                .eq("id", editingId)
+                .select("id")
+                .maybeSingle();
+
+            if (error) throw error;
+
+            if (!updatedAssignment?.id) {
+                throw new Error(
+                    "This assignment could not be updated or your access has changed."
                 );
-
-
-            if (error) {
-                throw error;
             }
 
 
@@ -13061,16 +13083,18 @@ async function createTeacherAssignment() {
         else {
 
             const {
+                data: createdAssignment,
                 error
             } = await supabaseClient
                 .from("assignments")
-                .insert([
-                    assignmentData
-                ]);
+                .insert([assignmentData])
+                .select("id")
+                .single();
 
+            if (error) throw error;
 
-            if (error) {
-                throw error;
+            if (!createdAssignment?.id) {
+                throw new Error("The server did not confirm that the assignment was created.");
             }
 
 
@@ -13125,8 +13149,15 @@ if (cancelButton) {
         );
 
         message.textContent =
-            "Unable to save assignment. Check the console.";
+            error.message || "Unable to save assignment. Please try again.";
 
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = form.dataset.editingId
+                ? "Save Changes"
+                : "Create Assignment";
+        }
     }
 
 }
@@ -13756,18 +13787,21 @@ async function deleteTeacherAssignment(
     try {
 
         const {
+            data: deletedAssignment,
             error
         } = await supabaseClient
             .from("assignments")
             .delete()
-            .eq(
-                "id",
-                assignmentId
+            .eq("id", assignmentId)
+            .select("id")
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!deletedAssignment?.id) {
+            throw new Error(
+                "This assignment could not be deleted or your access has changed."
             );
-
-
-        if (error) {
-            throw error;
         }
 
 
@@ -13787,7 +13821,7 @@ async function deleteTeacherAssignment(
         );
 
         alert(
-            "Unable to delete assignment."
+            error.message || "Unable to delete assignment."
         );
 
     }
