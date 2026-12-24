@@ -20855,12 +20855,37 @@ async function loadFeeManagementStudents() {
             payments = paymentData || [];
         }
 
-        // CALCULATE EACH STUDENT'S PAYMENT STATUS
+        const statementsByStudent = new Map();
+        statementList.forEach(statement => {
+            if (!statementsByStudent.has(statement.student_id)) {
+                statementsByStudent.set(statement.student_id, []);
+            }
+            statementsByStudent.get(statement.student_id).push(statement);
+        });
+
+        const itemTotalsByStatement = new Map();
+        items.forEach(item => {
+            itemTotalsByStatement.set(
+                item.statement_id,
+                (itemTotalsByStatement.get(item.statement_id) || 0) +
+                    Number(item.amount || 0)
+            );
+        });
+
+        const paymentTotalsByStatement = new Map();
+        payments.forEach(payment => {
+            paymentTotalsByStatement.set(
+                payment.statement_id,
+                (paymentTotalsByStatement.get(payment.statement_id) || 0) +
+                    Number(payment.amount || 0)
+            );
+        });
+
+        // CALCULATE EACH STUDENT'S PAYMENT STATUS        // CALCULATE EACH STUDENT'S PAYMENT STATUS
         feeManagementStudents.forEach(student => {
 
-            const studentStatements = statementList.filter(
-                statement => statement.student_id === student.id
-            );
+            const studentStatements =
+                statementsByStudent.get(student.id) || [];
 
             let totalCharges = 0;
             let totalPaid = 0;
@@ -20871,21 +20896,11 @@ async function loadFeeManagementStudents() {
                     statement.previous_balance || 0
                 );
 
-                const statementItems = items.filter(
-                    item => item.statement_id === statement.id
-                );
+                totalCharges +=
+                    itemTotalsByStatement.get(statement.id) || 0;
 
-                statementItems.forEach(item => {
-                    totalCharges += Number(item.amount || 0);
-                });
-
-                const statementPayments = payments.filter(
-                    payment => payment.statement_id === statement.id
-                );
-
-                statementPayments.forEach(payment => {
-                    totalPaid += Number(payment.amount || 0);
-                });
+                totalPaid +=
+                    paymentTotalsByStatement.get(statement.id) || 0;
 
             });
 
@@ -22048,7 +22063,33 @@ async function loadClassFeeReport() {
             payments = paymentData || [];
         }
 
-        // GROUP STUDENTS BY CLASS
+        const statementsByStudent = new Map();
+        statementList.forEach(statement => {
+            if (!statementsByStudent.has(statement.student_id)) {
+                statementsByStudent.set(statement.student_id, []);
+            }
+            statementsByStudent.get(statement.student_id).push(statement);
+        });
+
+        const itemTotalsByStatement = new Map();
+        items.forEach(item => {
+            itemTotalsByStatement.set(
+                item.statement_id,
+                (itemTotalsByStatement.get(item.statement_id) || 0) +
+                    Number(item.amount || 0)
+            );
+        });
+
+        const paymentTotalsByStatement = new Map();
+        payments.forEach(payment => {
+            paymentTotalsByStatement.set(
+                payment.statement_id,
+                (paymentTotalsByStatement.get(payment.statement_id) || 0) +
+                    Number(payment.amount || 0)
+            );
+        });
+
+        // GROUP STUDENTS BY CLASS        // GROUP STUDENTS BY CLASS
         const classReports = {};
 
         (students || []).forEach(student => {
@@ -22073,9 +22114,8 @@ async function loadClassFeeReport() {
 
             report.students++;
 
-            const studentStatements = statementList.filter(
-                statement => statement.student_id === student.id
-            );
+            const studentStatements =
+                statementsByStudent.get(student.id) || [];
 
             let totalCharges = 0;
             let totalPaid = 0;
@@ -22086,17 +22126,11 @@ async function loadClassFeeReport() {
                     statement.previous_balance || 0
                 );
 
-                items
-                    .filter(item => item.statement_id === statement.id)
-                    .forEach(item => {
-                        totalCharges += Number(item.amount || 0);
-                    });
+                totalCharges +=
+                    itemTotalsByStatement.get(statement.id) || 0;
 
-                payments
-                    .filter(payment => payment.statement_id === statement.id)
-                    .forEach(payment => {
-                        totalPaid += Number(payment.amount || 0);
-                    });
+                totalPaid +=
+                    paymentTotalsByStatement.get(statement.id) || 0;
 
             });
 
@@ -22472,11 +22506,31 @@ async function generateTermFinancialReport() {
         // CALCULATE EACH STUDENT'S FINANCES
         const studentTotals = {};
 
+        const studentsById = new Map(
+            students.map(student => [student.id, student])
+        );
+
+        const itemTotalsByStatement = new Map();
+        items.forEach(item => {
+            itemTotalsByStatement.set(
+                item.statement_id,
+                (itemTotalsByStatement.get(item.statement_id) || 0) +
+                    Number(item.amount || 0)
+            );
+        });
+
+        const paymentTotalsByStatement = new Map();
+        payments.forEach(payment => {
+            paymentTotalsByStatement.set(
+                payment.statement_id,
+                (paymentTotalsByStatement.get(payment.statement_id) || 0) +
+                    Number(payment.amount || 0)
+            );
+        });        const studentTotals = {};
+
         statementList.forEach(statement => {
 
-            const student = students.find(
-                item => item.id === statement.student_id
-            );
+            const student = studentsById.get(statement.student_id);
 
             if (!student) return;
 
@@ -22485,19 +22539,11 @@ async function generateTermFinancialReport() {
 
             if (!classReports[className]) return;
 
-            const statementCharges = items
-                .filter(item => item.statement_id === statement.id)
-                .reduce(
-                    (sum, item) => sum + Number(item.amount || 0),
-                    0
-                );
+            const statementCharges =
+                itemTotalsByStatement.get(statement.id) || 0;
 
-            const statementPayments = payments
-                .filter(payment => payment.statement_id === statement.id)
-                .reduce(
-                    (sum, payment) => sum + Number(payment.amount || 0),
-                    0
-                );
+            const statementPayments =
+                paymentTotalsByStatement.get(statement.id) || 0;
 
             const statementTotal =
                 Number(statement.previous_balance || 0) +
