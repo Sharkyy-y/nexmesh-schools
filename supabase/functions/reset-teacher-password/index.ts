@@ -326,7 +326,7 @@ const {
             return jsonResponse({
                 success: false,
                 error:
-                    "Password changed and encrypted password saved, but reset date recording failed."
+                    "Password was changed, but the reset date could not be recorded. Contact support before issuing another reset."
             }, 500, origin);
         }
 
