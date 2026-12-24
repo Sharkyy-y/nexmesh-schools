@@ -5383,6 +5383,42 @@ async function loadAdminStudents() {
 
     const studentList = students || [];
 
+    const linkedStudentUserIds = studentList
+        .map(student => student.user_id)
+        .filter(Boolean);
+
+    const studentProfileStatuses = new Map();
+
+    if (linkedStudentUserIds.length) {
+        const {
+            data: studentProfiles,
+            error: studentProfilesError
+        } = await supabaseClient
+            .from("profiles")
+            .select("id, role, is_active")
+            .in("id", linkedStudentUserIds)
+            .eq("role", "student");
+
+        if (studentProfilesError) {
+            console.error(
+                "ADMIN STUDENT PROFILE STATUS ERROR:",
+                studentProfilesError
+            );
+
+            studentsContainer.innerHTML =
+                "<p>Unable to verify student account status. Please refresh the page.</p>";
+
+            return;
+        }
+
+        (studentProfiles || []).forEach(profile => {
+            studentProfileStatuses.set(
+                profile.id,
+                profile.is_active === true
+            );
+        });
+    }
+
     if (studentCount) {
         studentCount.textContent =
             `${studentList.length} registered student${studentList.length === 1 ? "" : "s"}`;
@@ -5407,7 +5443,11 @@ async function loadAdminStudents() {
         const card = document.createElement("div");
         card.className = "student-admin-card";
 
-        const isActive = student.is_active !== false;
+        const hasLogin = Boolean(student.user_id);
+        const profileIsActive = !hasLogin ||
+            studentProfileStatuses.get(student.user_id) === true;
+        const isActive =
+            student.is_active === true && profileIsActive;
 
         const initials = student.full_name
             ? student.full_name
@@ -5451,9 +5491,8 @@ async function loadAdminStudents() {
                 <button
                     class="secondary-button"
                     type="button"
-                    disabled
-                    style="opacity:0.65;cursor:not-allowed;">
-                    Deactivated
+                    onclick="reactivateStudent('${student.id}')">
+                    Reactivate
                 </button>
             `;
 
@@ -16233,6 +16272,60 @@ async function deleteStudent(studentId) {
     }
 
 }
+
+// ==========================================
+// REACTIVATE STUDENT
+// ==========================================
+
+window.reactivateStudent = async function (studentId) {
+    const confirmed = window.confirm(
+        "Reactivate this student? Their school access will be restored if they have a login account."
+    );
+
+    if (!confirmed) return;
+
+    try {
+        const { data, error } =
+            await supabaseClient.functions.invoke(
+                "reactivate-student",
+                {
+                    body: { studentId }
+                }
+            );
+
+        if (error) {
+            console.error("STUDENT REACTIVATION ERROR:", error);
+
+            throw new Error(
+                data?.error ||
+                error.message ||
+                "Unable to reactivate this student."
+            );
+        }
+
+        if (!data?.success) {
+            throw new Error(
+                data?.error ||
+                "Unable to reactivate this student."
+            );
+        }
+
+        await loadAdminStudents();
+
+        window.alert(
+            data.message || "Student reactivated successfully."
+        );
+
+    } catch (error) {
+        console.error("STUDENT REACTIVATION EXCEPTION:", error);
+
+        window.alert(
+            error.message ||
+            "An unexpected error occurred while reactivating the student."
+        );
+    }
+};
+
 
 // ==========================================
 // ADMIN TEACHERS PAGE STARTUP
