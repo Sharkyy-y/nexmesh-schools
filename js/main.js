@@ -11587,18 +11587,18 @@ async function saveTeacherGrade(
     // VALIDATION
     // ==========================================
 
-    if (!assessment) {
+    if (!assessment || assessment.length > 150) {
 
         message.textContent =
-            "Enter an assessment name.";
+            "Enter an assessment name of 150 characters or fewer.";
 
         return;
     }
 
 
     if (
-        Number.isNaN(score) ||
-        Number.isNaN(maxScore)
+        !Number.isFinite(score) ||
+        !Number.isFinite(maxScore)
     ) {
 
         message.textContent =
@@ -11631,6 +11631,12 @@ async function saveTeacherGrade(
     }
 
 
+    if (comments.length > 500) {
+        message.textContent =
+            "Comments must be 500 characters or fewer.";
+        return;
+    }
+
     saveButton.disabled =
         true;
 
@@ -11644,6 +11650,7 @@ async function saveTeacherGrade(
     try {
 
         const {
+            data: updatedGrade,
             error
         } =
             await supabaseClient
@@ -11666,10 +11673,12 @@ async function saveTeacherGrade(
                 .eq(
                     "id",
                     gradeId
-                );
+                )
+                .select("id")
+                .maybeSingle();
 
 
-        if (error) {
+        if (error || !updatedGrade?.id) {
 
             console.error(
                 "Save grade error:",
@@ -11677,7 +11686,8 @@ async function saveTeacherGrade(
             );
 
             message.textContent =
-                "Unable to save changes.";
+                error?.message ||
+                "This grade could not be found or your access has changed.";
 
             return;
         }
