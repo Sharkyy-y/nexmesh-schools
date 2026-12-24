@@ -11690,20 +11690,19 @@ async function loadTeacherConductStudents() {
         const {
             data: students,
             error
-        } = await supabaseClient
-            .from("students")
-            .select(`
-                id,
-                full_name,
-                admission_number,
-                class_name
-            `)
-            .order(
-                "full_name",
-                {
-                    ascending: true
-                }
-            );
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select(`
+                    id,
+                    full_name,
+                    admission_number,
+                    class_name
+                `)
+                .eq("is_active", true)
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
 
         if (error) {
@@ -12013,27 +12012,22 @@ async function loadTeacherStudentConduct(
         const {
             data: records,
             error
-        } = await supabaseClient
-            .from("conduct_records")
-            .select(`
-                id,
-                student_id,
-                type,
-                title,
-                description,
-                points,
-                created_at
-            `)
-            .eq(
-                "student_id",
-                student.id
-            )
-            .order(
-                "created_at",
-                {
-                    ascending: false
-                }
-            );
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("conduct_records")
+                .select(`
+                    id,
+                    student_id,
+                    type,
+                    title,
+                    description,
+                    points,
+                    created_at
+                `)
+                .eq("student_id", student.id)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
 
         if (error) {
@@ -12501,8 +12495,9 @@ async function saveTeacherConductRecord() {
 
 
     if (
-        !type ||
-        !title
+        !["positive", "negative"].includes(type) ||
+        !title ||
+        title.length > 200
     ) {
 
         message.textContent =
@@ -12531,11 +12526,23 @@ async function saveTeacherConductRecord() {
     }
 
 
-    const points =
-        Number(
-            pointsValue || 0
-        );
+    const points = Number(pointsValue || 0);
 
+    if (
+        !Number.isInteger(points) ||
+        points < -2147483648 ||
+        points > 2147483647
+    ) {
+        message.textContent = "Points must be a valid whole number.";
+        message.style.color = "#b91c1c";
+        return;
+    }
+
+    if (description.length > 5000) {
+        message.textContent = "The description must be 5,000 characters or fewer.";
+        message.style.color = "#b91c1c";
+        return;
+    }
 
     message.textContent =
         "Saving...";
@@ -15716,12 +15723,39 @@ async function loadTeacherStudents() {
         return;
     }
 
+    // Verify the active teacher and keep every lookup in this school.
+    const {
+        data: teacherProfile,
+        error: profileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        profileError ||
+        !teacherProfile ||
+        teacherProfile.role !== "teacher" ||
+        teacherProfile.is_active !== true ||
+        !teacherProfile.school_id
+    ) {
+        showMessage("An active teacher account could not be verified.");
+        return;
+    }
+
+    const teacherSchoolId = teacherProfile.school_id;
+
     // Get this teacher's assigned subjects.
     const { data: assignments, error: assignmentError } =
-        await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", user.id);
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", user.id)
+                .eq("school_id", teacherSchoolId)
+                .order("subject_id", { ascending: true })
+        );
 
     if (assignmentError) {
         console.error("Teacher subjects error:", assignmentError);
@@ -15742,11 +15776,16 @@ async function loadTeacherStudents() {
 
     // Load subject names.
     const { data: subjects, error: subjectsError } =
-        await supabaseClient
-            .from("subjects")
-            .select("id, name")
-            .in("id", subjectIds)
-            .order("name");
+        await nexmeshFetchInChunks(
+            subjectIds,
+            ids => supabaseClient
+                .from("subjects")
+                .select("id, name")
+                .in("id", ids)
+                .eq("school_id", teacherSchoolId)
+                .order("name")
+                .order("id", { ascending: true })
+        );
 
     if (subjectsError) {
         console.error("Subjects error:", subjectsError);
@@ -15779,10 +15818,14 @@ async function loadTeacherStudents() {
         showMessage("Loading students...");
 
         const { data: enrollments, error: enrollmentError } =
-            await supabaseClient
-                .from("student_subjects")
-                .select("student_id")
-                .eq("subject_id", subjectId);
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("student_subjects")
+                    .select("student_id")
+                    .eq("subject_id", subjectId)
+                    .eq("school_id", teacherSchoolId)
+                    .order("student_id", { ascending: true })
+            );
 
         if (enrollmentError) {
             console.error("Student enrollment error:", enrollmentError);
@@ -15802,13 +15845,19 @@ async function loadTeacherStudents() {
         }
 
         const { data: students, error: studentsError } =
-            await supabaseClient
-                .from("students")
-                .select(
-                    "id, full_name, admission_number, class_name, email"
-                )
-                .in("id", studentIds)
-                .order("full_name");
+            await nexmeshFetchInChunks(
+                studentIds,
+                ids => supabaseClient
+                    .from("students")
+                    .select(
+                        "id, full_name, admission_number, class_name, email"
+                    )
+                    .in("id", ids)
+                    .eq("school_id", teacherSchoolId)
+                    .eq("is_active", true)
+                    .order("full_name")
+                    .order("id", { ascending: true })
+            );
 
         if (studentsError) {
             console.error("Teacher students error:", studentsError);
