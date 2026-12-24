@@ -525,10 +525,7 @@ const { data: admin, error: adminError } =
 
         return jsonResponse(
             {
-                error:
-                    error instanceof Error
-                        ? error.message
-                        : "Parent account creation failed."
+                error: "Parent account creation failed. Please check the form and try again."
             },
             500,
             headers
