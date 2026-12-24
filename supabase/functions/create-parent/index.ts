@@ -36,85 +36,43 @@ function jsonResponse(
 }
 
 function generatePassword(): string {
-    const chars =
-        "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$";
+    const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lowercase = "abcdefghijkmnopqrstuvwxyz";
+    const digits = "23456789";
+    const symbols = "!@#$%^&*()-_=+?";
+    const allCharacters = uppercase + lowercase + digits + symbols;
 
-    const random = new Uint8Array(18);
-    crypto.getRandomValues(random);
-
-    return Array.from(random)
-        .map(value => chars[value % chars.length])
-        .join("");
-}
-
-function base64ToBytes(value: string): Uint8Array {
-    const binary = atob(value);
-    return Uint8Array.from(
-        binary,
-        char => char.charCodeAt(0)
-    );
-}
-
-function bytesToBase64(value: Uint8Array): string {
-    return btoa(
-        Array.from(value)
-            .map(byte => String.fromCharCode(byte))
-            .join("")
-    );
-}
-
-function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
-    // Copy bytes into an ArrayBuffer-backed view for strict Web Crypto typings.
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    return buffer;
-}
-
-async function encryptPassword(
-    password: string,
-    accountId: string,
-    keyValue: string
-) {
-    const keyBytes = base64ToBytes(keyValue);
-
-    if (keyBytes.length !== 32) {
-        throw new Error(
-            "PASSWORD_VAULT_KEY must decode to exactly 32 bytes."
-        );
+    function randomIndex(length: number): number {
+        const maxUint32 = 0x100000000;
+        const limit = Math.floor(maxUint32 / length) * length;
+        const random = new Uint32Array(1);
+        let value: number;
+        do {
+            crypto.getRandomValues(random);
+            value = random[0];
+        } while (value >= limit);
+        return value % length;
     }
 
-    const key = await crypto.subtle.importKey(
-        "raw",
-        toCryptoBuffer(keyBytes),
-        { name: "AES-GCM" },
-        false,
-        ["encrypt"]
-    );
+    function randomCharacter(characters: string): string {
+        return characters[randomIndex(characters.length)];
+    }
 
-    const iv = crypto.getRandomValues(
-        new Uint8Array(12)
-    );
-
-    const additionalData = new TextEncoder().encode(
-        `parent:${accountId}`
-    );
-
-    const encrypted = await crypto.subtle.encrypt(
-        {
-            name: "AES-GCM",
-            iv: toCryptoBuffer(iv),
-            additionalData: toCryptoBuffer(additionalData)
-        },
-        key,
-        toCryptoBuffer(new TextEncoder().encode(password))
-    );
-
-    return {
-        encrypted_password: bytesToBase64(
-            new Uint8Array(encrypted)
-        ),
-        encryption_iv: bytesToBase64(iv)
-    };
+    const passwordCharacters = [
+        randomCharacter(uppercase),
+        randomCharacter(lowercase),
+        randomCharacter(digits),
+        randomCharacter(symbols)
+    ];
+    for (let i = 0; i < 16; i++) {
+        passwordCharacters.push(randomCharacter(allCharacters));
+    }
+    for (let i = passwordCharacters.length - 1; i > 0; i--) {
+        const j = randomIndex(i + 1);
+        [passwordCharacters[i], passwordCharacters[j]] =
+            [passwordCharacters[j], passwordCharacters[i]];
+    }
+    return passwordCharacters.join("");
 }
 
 Deno.serve(async request => {
@@ -144,14 +102,7 @@ Deno.serve(async request => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey =
         Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const passwordVaultKey =
-        Deno.env.get("PASSWORD_VAULT_KEY");
-
-    if (
-        !supabaseUrl ||
-        !serviceRoleKey ||
-        !passwordVaultKey
-    ) {
+    if (!supabaseUrl || !serviceRoleKey) {
         return jsonResponse(
             { error: "Server configuration is incomplete." },
             500,
@@ -496,38 +447,7 @@ Deno.serve(async request => {
             );
         }
 
-        // STEP 6: Encrypt and save the temporary password.
-        const encrypted = await encryptPassword(
-            temporaryPassword,
-            parentId,
-            passwordVaultKey
-        );
-
-        const { error: vaultError } = await supabase
-            .from("admin_password_vault")
-            .upsert(
-                {
-                    account_id: parentId,
-                    account_type: "parent",
-                    school_id: admin.school_id,
-                    encrypted_password:
-                        encrypted.encrypted_password,
-                    encryption_iv: encrypted.encryption_iv,
-                    key_version: 1,
-                    updated_at: new Date().toISOString()
-                },
-                {
-                    onConflict: "account_id,account_type"
-                }
-            );
-
-        if (vaultError) {
-            throw new Error(
-                `Password vault save failed: ${vaultError.message}`
-            );
-        }
-
-        // STEP 7: Save account security metadata.
+        // STEP 6: Save account security metadata.
         const now = new Date().toISOString();
 
         const { error: securityError } = await supabase
@@ -573,12 +493,6 @@ Deno.serve(async request => {
                 .from("parent_students")
                 .delete()
                 .eq("parent_id", parentId);
-
-            await supabase
-                .from("admin_password_vault")
-                .delete()
-                .eq("account_id", parentId)
-                .eq("account_type", "parent");
 
             await supabase
                 .from("admin_account_security")
