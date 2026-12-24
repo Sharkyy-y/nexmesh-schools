@@ -5517,13 +5517,34 @@ async function loadAdminStudents() {
 
                 ${deactivationButton}
 
-                <button
-                    class="reset-password-button"
-                    type="button"
-                    onclick="resetStudentPassword('${student.id}')"
-                    ${isActive ? "" : "disabled"}>
-                    Reset Password
-                </button>
+                ${!student.user_id
+                    ? (isActive
+                        ? `
+                            <button
+                                class="secondary-button"
+                                type="button"
+                                onclick="createStudentLogin('${student.id}')">
+                                Create Login
+                            </button>
+                        `
+                        : `
+                            <button
+                                class="secondary-button"
+                                type="button"
+                                disabled>
+                                Login Unavailable
+                            </button>
+                        `)
+                    : `
+                        <button
+                            class="reset-password-button"
+                            type="button"
+                            onclick="resetStudentPassword('${student.id}')"
+                            ${isActive ? "" : "disabled"}>
+                            Reset Password
+                        </button>
+                    `
+                }
 
             </div>
         `;
@@ -6637,7 +6658,142 @@ alert(
 );
 
 // ==========================================
+// CREATE LOGIN FOR AN EXISTING STUDENT RECORD
+// ==========================================
+
+window.createStudentLogin = async function (studentId) {
+    if (!studentId) return;
+
+    const confirmed = window.confirm(
+        "Create a login account for this student? A new temporary password will be generated."
+    );
+
+    if (!confirmed) return;
+
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) {
+            throw new Error("Your administrator session has expired.");
+        }
+
+        const {
+            data: adminProfile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, school_id, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !adminProfile ||
+            adminProfile.role !== "admin" ||
+            adminProfile.is_active !== true ||
+            !adminProfile.school_id
+        ) {
+            throw new Error("Active administrator access could not be verified.");
+        }
+
+        const {
+            data: student,
+            error: studentError
+        } = await supabaseClient
+            .from("students")
+            .select("id, full_name, admission_number, class_name, email, phone, gender, date_of_birth, guardian_name, guardian_phone, address, user_id, is_active")
+            .eq("id", studentId)
+            .eq("school_id", adminProfile.school_id)
+            .eq("is_active", true)
+            .is("user_id", null)
+            .maybeSingle();
+
+        if (studentError) throw studentError;
+
+        if (!student) {
+            throw new Error(
+                "This student already has a login, is inactive, or no longer exists."
+            );
+        }
+
+        if (!student.full_name || !student.email) {
+            throw new Error(
+                "Add the student's full name and email before creating a login."
+            );
+        }
+
+        const {
+            data,
+            error
+        } = await supabaseClient.functions.invoke(
+            "create-student",
+            {
+                body: {
+                    studentId: student.id,
+                    full_name: student.full_name,
+                    admission_number: student.admission_number,
+                    class_name: student.class_name,
+                    email: student.email,
+                    phone: student.phone,
+                    gender: student.gender,
+                    date_of_birth: student.date_of_birth,
+                    guardian_name: student.guardian_name,
+                    guardian_phone: student.guardian_phone,
+                    address: student.address
+                }
+            }
+        );
+
+        if (error) {
+            console.error("CREATE STUDENT LOGIN ERROR:", error);
+            throw new Error(
+                data?.error || error.message ||
+                "The student login could not be created."
+            );
+        }
+
+        if (!data?.success || !data.temporaryPassword) {
+            throw new Error(
+                data?.error || "The server did not return a temporary password."
+            );
+        }
+
+        const copied = await navigator.clipboard
+            .writeText(data.temporaryPassword)
+            .then(() => true)
+            .catch(() => false);
+
+        if (copied) {
+            window.alert(
+                "Student login created successfully.\n\n" +
+                "Student: " + student.full_name +
+                "\nEmail: " + student.email +
+                "\n\nThe temporary password has been copied to your clipboard. Share it securely with the student."
+            );
+        } else {
+            window.prompt(
+                "Student login created. Copy the temporary password and share it securely:",
+                data.temporaryPassword
+            );
+        }
+
+        await loadAdminStudents();
+
+    } catch (error) {
+        console.error("CREATE STUDENT LOGIN EXCEPTION:", error);
+        window.alert(
+            error.message || "Unable to create the student login."
+        );
+    }
+};
+
+
+// ==========================================
 // RESET STUDENT PASSWORD
+// ==========================================
 // ==========================================
 
 async function resetStudentPassword(studentId) {
@@ -7143,9 +7299,10 @@ else {
         );
 
         message.textContent =
-            "Student was added, but the login account could not be created: " +
+            "Student record saved, but the login could not be created. Close this window and use Create Login on the student card to retry. " +
             accountError.message;
 
+        await loadAdminStudents();
         return;
     }
 
@@ -7160,8 +7317,9 @@ else {
         );
 
         message.textContent =
-            "Student was added, but the login account could not be created.";
+            "Student record saved, but the login could not be created. Close this window and use Create Login on the student card to retry.";
 
+        await loadAdminStudents();
         return;
     }
 
@@ -7175,17 +7333,14 @@ else {
     const successHeading = document.createElement("strong");
     successHeading.textContent = "Student added successfully!";
 
-    message.append(
-        successHeading,
-        document.createElement("br"),
-        document.createTextNode(
-            `Login email: ${accountData.student.email}`
-        ),
-        document.createElement("br"),
-        document.createTextNode(
-            `Temporary password: ${accountData.student.temporary_password}`
-        )
-    );
+    const loginEmail = document.createElement("div");
+    loginEmail.textContent = `Login email: ${studentData.email}`;
+
+    const temporaryPassword = document.createElement("div");
+    temporaryPassword.textContent =
+        `Temporary password: ${accountData.temporaryPassword}`;
+
+    message.append(successHeading, loginEmail, temporaryPassword);
 
 }
             // Refresh student directory
