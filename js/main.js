@@ -3332,7 +3332,7 @@ console.log("ATTENDANCE SUMMARY:", {
                     <span
                         class="attendance-badge ${nexmeshEscapeHTML(record.status)}"
                     >
-                        ${statusText}
+                        ${nexmeshEscapeHTML(statusText)}
                     </span>
 
                 </div>
@@ -4305,7 +4305,7 @@ async function loadAssignmentsPage() {
                                 ${
                                     subjectCode
                                         ? " • " +
-                                          subjectCode
+                                          nexmeshEscapeHTML(subjectCode)
                                         : ""
                                 }
 
@@ -4325,10 +4325,7 @@ async function loadAssignmentsPage() {
 
                     <p class="assignment-description">
 
-                        ${
-                            assignment.description ||
-                            "No description provided."
-                        }
+                        ${nexmeshEscapeHTML(assignment.description || "No description provided.")}
 
                     </p>
 
@@ -10157,7 +10154,7 @@ if (enrollmentError) {
     gradesContainer.innerHTML = `
         <div class="teacher-grades-empty">
             <h3>Unable to load enrolments</h3>
-            <p>${enrollmentError.message}</p>
+            <p>Unable to load enrolments. Please refresh the page.</p>
         </div>
     `;
 
@@ -10226,7 +10223,7 @@ if (gradesError) {
     gradesContainer.innerHTML = `
         <div class="teacher-grades-empty">
             <h3>Unable to load grades</h3>
-            <p>${gradesError.message}</p>
+            <p>Unable to load grades. Please refresh the page.</p>
         </div>
     `;
 
@@ -10302,7 +10299,7 @@ if (gradesError) {
                     <h3>Unable to load student information</h3>
 
                     <p>
-                        ${studentsError.message}
+                        Unable to load student information. Please refresh the page.
                     </p>
 
                 </div>
