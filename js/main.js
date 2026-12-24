@@ -13934,16 +13934,42 @@ async function createTeacherAnnouncement() {
             "teacherAnnouncementFormMessage"
         );
 
-    if (!title || !targetClass || !targetRole || !message) {
+    const allowedTargetRoles = new Set([
+        "student",
+        "parent",
+        "all"
+    ]);
 
+    if (!title || !targetClass || !targetRole || !message) {
         formMessage.textContent =
             "Please complete all fields.";
+        return;
+    }
 
+    if (
+        title.length > 150 ||
+        targetClass.length > 100 ||
+        message.length > 10000 ||
+        !allowedTargetRoles.has(targetRole)
+    ) {
+        formMessage.textContent =
+            "Use a title of up to 150 characters, a class of up to 100 characters, and a message of up to 10,000 characters. Choose a valid target portal.";
+        formMessage.style.color = "#b91c1c";
         return;
     }
 
     const editingId =
         form.dataset.editingId;
+
+    const submitButton =
+        form.querySelector('button[type="submit"]');
+
+    if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = editingId
+            ? "Saving Changes..."
+            : "Publishing...";
+    }
 
     try {
 
@@ -14047,8 +14073,15 @@ async function createTeacherAnnouncement() {
         );
 
         formMessage.textContent =
-            "Unable to save announcement.";
+            error.message || "Unable to save announcement. Please try again.";
 
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = form.dataset.editingId
+                ? "Save Changes"
+                : "Publish Announcement";
+        }
     }
 
 }
@@ -14157,9 +14190,33 @@ async function loadTeacherAnnouncements() {
         } = await supabaseClient.auth.getUser();
 
         if (userError || !user) {
-            window.location.href = "login.html";
+            window.location.replace("login.html");
             return;
         }
+
+        const {
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, is_active, school_id")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            container.textContent =
+                "An active teacher account could not be verified.";
+            return;
+        }
+
+        const schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(profile.school_id);
 
         const {
             data: announcements,
@@ -14168,6 +14225,7 @@ async function loadTeacherAnnouncements() {
             supabaseClient
                 .from("announcements")
                 .select("id, title, message, target_role, target_class, created_at, created_by")
+                .eq("school_id", profile.school_id)
                 .order("created_at", { ascending: false })
                 .order("id", { ascending: true })
         );
@@ -14226,8 +14284,13 @@ async function loadTeacherAnnouncements() {
                 (
                     announcement.created_at
                         ? new Date(announcement.created_at).toLocaleDateString(
-                            "en-GB",
-                            { day: "numeric", month: "short", year: "numeric" }
+                            schoolTimeContext.locale || "en-KE",
+                            {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                                timeZone: schoolTimeContext.timeZone
+                            }
                         )
                         : "Date unavailable"
                 );
@@ -14437,14 +14500,21 @@ async function deleteTeacherAnnouncement(announcementId) {
     try {
 
         const {
+            data: deletedAnnouncement,
             error
         } = await supabaseClient
             .from("announcements")
             .delete()
-            .eq("id", announcementId);
+            .eq("id", announcementId)
+            .select("id")
+            .maybeSingle();
 
-        if (error) {
-            throw error;
+        if (error) throw error;
+
+        if (!deletedAnnouncement?.id) {
+            throw new Error(
+                "This announcement could not be deleted or your access has changed."
+            );
         }
 
         console.log(
@@ -14461,7 +14531,7 @@ async function deleteTeacherAnnouncement(announcementId) {
         );
 
         alert(
-            "Unable to delete announcement."
+            error.message || "Unable to delete announcement."
         );
 
     }
