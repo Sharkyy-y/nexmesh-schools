@@ -12279,18 +12279,21 @@ async function deleteTeacherConductRecord(
     try {
 
         const {
+            data: deletedRecord,
             error
         } = await supabaseClient
             .from("conduct_records")
             .delete()
-            .eq(
-                "id",
-                recordId
+            .eq("id", recordId)
+            .select("id")
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!deletedRecord?.id) {
+            throw new Error(
+                "This conduct record could not be deleted or your access has changed."
             );
-
-
-        if (error) {
-            throw error;
         }
 
 
@@ -12319,7 +12322,7 @@ async function deleteTeacherConductRecord(
 
 
         alert(
-            "Unable to delete conduct record."
+            error.message || "Unable to delete conduct record."
         );
 
     }
@@ -12580,30 +12583,31 @@ async function saveTeacherConductRecord() {
             result =
                 await supabaseClient
                     .from("conduct_records")
-                    .update(
-                        recordData
-                    )
-                    .eq(
-                        "id",
-                        recordId
-                    );
+                    .update(recordData)
+                    .eq("id", recordId)
+                    .select("id")
+                    .maybeSingle();
 
         } else {
 
             result =
                 await supabaseClient
                     .from("conduct_records")
-                    .insert(
-                        recordData
-                    );
+                    .insert(recordData)
+                    .select("id")
+                    .single();
 
         }
 
 
         if (result.error) {
-
             throw result.error;
+        }
 
+        if (!result.data?.id) {
+            throw new Error(
+                "The conduct record was not changed. Check your student assignment and access."
+            );
         }
 
 
@@ -12637,7 +12641,7 @@ async function saveTeacherConductRecord() {
 
 
         message.textContent =
-            "Unable to save conduct record.";
+            error.message || "Unable to save conduct record.";
 
         message.style.color =
             "#b91c1c";
