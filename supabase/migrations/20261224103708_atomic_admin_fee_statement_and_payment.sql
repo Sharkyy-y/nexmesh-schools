@@ -64,7 +64,7 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Enter a valid academic year.';
     END IF;
 
-    IF p_term IS NULL OR p_term NOT IN ('Term 1', 'Term 2', 'Term 3') THEN
+    IF p_term NOT IN ('Term 1', 'Term 2', 'Term 3') THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Choose a valid academic term.';
     END IF;
 
