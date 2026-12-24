@@ -15751,7 +15751,7 @@ async function loadAdminCredentials() {
             error: studentError
         } = await supabaseClient
             .from("students")
-            .select("id, user_id, full_name, admission_number, class_name, email")
+            .select("id, user_id, full_name, admission_number, class_name, email, is_active")
             .order("full_name", { ascending: true });
 
         if (studentError) throw studentError;
@@ -15762,13 +15762,42 @@ async function loadAdminCredentials() {
             error: teacherError
         } = await supabaseClient
             .from("teachers")
-            .select("id, full_name, email, phone")
+            .select("id, full_name, email, phone, is_active")
             .order("full_name", { ascending: true });
 
         if (teacherError) throw teacherError;
 
         const studentList = students || [];
         const teacherList = teachers || [];
+
+        // Verify both the business record and its linked login profile.
+        const linkedProfileIds = [
+            ...studentList.map(student => student.user_id).filter(Boolean),
+            ...teacherList.map(teacher => teacher.id)
+        ];
+
+        const credentialProfileStatuses = new Map();
+
+        if (linkedProfileIds.length) {
+            const {
+                data: linkedProfiles,
+                error: linkedProfilesError
+            } = await supabaseClient
+                .from("profiles")
+                .select("id, role, is_active")
+                .in("id", linkedProfileIds);
+
+            if (linkedProfilesError) {
+                throw linkedProfilesError;
+            }
+
+            (linkedProfiles || []).forEach(profile => {
+                credentialProfileStatuses.set(
+                    profile.id,
+                    profile.is_active === true
+                );
+            });
+        }
 
         // FETCH PASSWORD RESET DATES
         const accountIds = [
@@ -15823,7 +15852,12 @@ async function loadAdminCredentials() {
                 name: student.full_name,
                 email: student.email,
                 type: "student",
-                active: Boolean(student.user_id),
+                hasLogin: Boolean(student.user_id),
+                active: Boolean(
+                    student.user_id &&
+                    student.is_active === true &&
+                    credentialProfileStatuses.get(student.user_id) === true
+                ),
 
                 extra: `
                     <p><strong>Admission:</strong>
@@ -15841,7 +15875,11 @@ async function loadAdminCredentials() {
                 name: teacher.full_name,
                 email: teacher.email,
                 type: "teacher",
-                active: Boolean(teacher.id),
+                hasLogin: true,
+                active: Boolean(
+                    teacher.is_active === true &&
+                    credentialProfileStatuses.get(teacher.id) === true
+                ),
 
                 extra: `
                     <p><strong>Phone:</strong>
@@ -15956,7 +15994,11 @@ async function loadAdminCredentials() {
                 <div class="credential-account">
 
                     <span class="credential-status ${account.active ? "active" : "inactive"}">
-                        ${account.active ? "● Active Account" : "● No Login Account"}
+                        ${account.active
+                            ? "● Active Account"
+                            : account.hasLogin
+                                ? "● Deactivated Account"
+                                : "● No Login Account"}
                     </span>
 
                     <p>
@@ -15982,11 +16024,17 @@ async function loadAdminCredentials() {
                                 ↻ Reset Password
                             </button>
                         `
-                        : `
-                            <span class="no-account-text">
-                                No account
-                            </span>
-                        `
+                        : account.hasLogin
+                            ? `
+                                <span class="no-account-text">
+                                    Reactivate this account in Student or Teacher Management before resetting its password.
+                                </span>
+                            `
+                            : `
+                                <span class="no-account-text">
+                                    No login account
+                                </span>
+                            `
                     }
 
                 </div>
