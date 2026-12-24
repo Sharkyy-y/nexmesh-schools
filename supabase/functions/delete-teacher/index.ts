@@ -108,7 +108,19 @@ Deno.serve(async (req) => {
 
         // VERIFY ACTIVE ADMIN AND SCHOOL
 
-        const {
+                const { data: claimsData, error: claimsError } =
+            await supabase.auth.getClaims(token);
+
+        if (claimsError || claimsData?.claims?.sub !== user.id) {
+            return jsonResponse({ success: false, error: "Invalid authentication." }, 401, corsHeaders);
+        }
+
+        if (claimsData.claims.aal !== "aal2") {
+            return jsonResponse({ success: false, error: "Administrator MFA verification is required." }, 403, corsHeaders);
+        }
+
+        // Privileged admin actions require a verified second factor.
+const {
             data: admin,
             error: adminError
         } = await supabase
