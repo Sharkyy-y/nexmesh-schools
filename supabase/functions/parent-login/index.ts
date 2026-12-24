@@ -127,7 +127,7 @@ Deno.serve(async request => {
 
         const identifierHash = await hashLoginIdentifier(identifier);
         const { data: allowedToAttempt, error: limitCheckError } =
-            await adminClient.rpc("parent_login_rate_limit_check", {
+            await adminClient.rpc("parent_login_rate_limit_start", {
                 p_identifier_hash: identifierHash
             });
 
@@ -171,7 +171,6 @@ Deno.serve(async request => {
             !profiles ||
             profiles.length !== 1
         ) {
-            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
