@@ -161,14 +161,15 @@ Deno.serve(async (req) => {
 
         // VERIFY ADMIN ROLE AND SCHOOL
 
-                const { data: claimsData, error: claimsError } =
+                        const { data: claimsData, error: claimsError } =
             await adminClient.auth.getClaims(token);
+        const claims = claimsData?.claims;
 
-        if (claimsError || claimsData?.claims?.sub !== user.id) {
+        if (claimsError || !claims || claims.sub !== user.id) {
             return jsonResponse({ error: "Invalid authentication." }, 401, origin);
         }
 
-        if (claimsData.claims.aal !== "aal2") {
+        if (claims.aal !== "aal2") {
             return jsonResponse({ error: "Administrator MFA verification is required." }, 403, origin);
         }
 
