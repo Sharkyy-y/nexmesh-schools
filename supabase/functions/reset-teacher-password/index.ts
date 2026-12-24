@@ -162,14 +162,15 @@ Deno.serve(async (req) => {
 
         // VERIFY ADMIN ROLE AND SCHOOL
 
-                const { data: claimsData, error: claimsError } =
+                        const { data: claimsData, error: claimsError } =
             await supabase.auth.getClaims(token);
+        const claims = claimsData?.claims;
 
-        if (claimsError || claimsData?.claims?.sub !== user.id) {
+        if (claimsError || !claims || claims.sub !== user.id) {
             return jsonResponse({ success: false, error: "Invalid authentication." }, 401, origin);
         }
 
-        if (claimsData.claims.aal !== "aal2") {
+        if (claims.aal !== "aal2") {
             return jsonResponse({ success: false, error: "Administrator MFA verification is required." }, 403, origin);
         }
 
