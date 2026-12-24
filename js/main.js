@@ -116,6 +116,28 @@ if (
 }
 
 
+function nexmeshRunAfterAdminAccess(callback) {
+    const accessPromise = window.nexmeshAdminAccessPromise;
+
+    if (!accessPromise) {
+        console.error("ADMIN PAGE STARTUP: access verification is unavailable.");
+        return Promise.resolve(false);
+    }
+
+    return accessPromise
+        .then(authorized => {
+            if (!authorized || typeof callback !== "function") {
+                return false;
+            }
+
+            return callback();
+        })
+        .catch(error => {
+            console.error("ADMIN PAGE STARTUP ERROR:", error);
+            return false;
+        });
+}
+
 function nexmeshEscapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;",
@@ -7655,7 +7677,7 @@ if (
         "admin-students.html"
     )
 ) {
-    loadAdminStudents();
+    nexmeshRunAfterAdminAccess(loadAdminStudents);
 }
 
 
@@ -8276,8 +8298,12 @@ if (announcementForm) {
 // ======================================
 
 if (adminAnnouncementsContainer) {
-    loadAdminAnnouncementClasses();
-    loadAdminAnnouncements();
+    nexmeshRunAfterAdminAccess(async () => {
+        await Promise.all([
+            loadAdminAnnouncementClasses(),
+            loadAdminAnnouncements()
+        ]);
+    });
 }
 
 // ==========================================
@@ -8996,7 +9022,7 @@ if (
     )
 ) {
 
-    loadAdminAttendance();
+    nexmeshRunAfterAdminAccess(loadAdminAttendance);
 
 }
 
@@ -9544,7 +9570,7 @@ async function loadAdminStudentGrades(student) {
 // ==========================================
 
 if (window.location.pathname.includes("admin-grades.html")) {
-    loadAdminGrades();
+    nexmeshRunAfterAdminAccess(loadAdminGrades);
 }
 
 // ==========================================
@@ -9943,7 +9969,7 @@ if (
     )
 ) {
 
-    loadAdminConduct();
+    nexmeshRunAfterAdminAccess(loadAdminConduct);
 
 }
 
@@ -16582,7 +16608,7 @@ if (
     )
 ) {
 
-    loadAdminTeachers();
+    nexmeshRunAfterAdminAccess(loadAdminTeachers);
 
 }
 
@@ -22961,10 +22987,14 @@ feeCategoryBackButtons.forEach(button => {
 if (
     window.location.pathname.includes("admin-fees.html")
 ) {
-    loadFeeManagementStudents();
-    loadFeeAuditLogs();
-    loadClassFeeReport();
-    loadTermReportAcademicYears();
+    nexmeshRunAfterAdminAccess(async () => {
+        await Promise.all([
+            loadFeeManagementStudents(),
+            loadFeeAuditLogs(),
+            loadClassFeeReport(),
+            loadTermReportAcademicYears()
+        ]);
+    });
 }
 
 // ==========================================
