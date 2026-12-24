@@ -14857,8 +14857,6 @@ if (
 
 async function loadTeacherDuty() {
 
-    console.log("Loading weekly teacher duty...");
-
     const teacherDutyContainer =
         document.getElementById("teacherDutyContainer");
 
@@ -14868,102 +14866,104 @@ async function loadTeacherDuty() {
     const teacherTodayDuty =
         document.getElementById("teacherTodayDuty");
 
-    // ==========================================
-    // GET CURRENT WEEKDAY
-    // ==========================================
-
-    const weekdays = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday"
-    ];
-
-    const today = weekdays[new Date().getDay()];
-
-    console.log("Today's duty day:", today);
-
     try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
 
-        // ==========================================
-        // GET TODAY'S DUTY
-        // ==========================================
+        if (userError || !user) {
+            window.location.replace("login.html");
+            return;
+        }
 
         const {
-            data: todayData,
-            error: todayError
+            data: profile,
+            error: profileError
         } = await supabaseClient
-            .from("teacher_duty")
-            .select(`
-                id,
-                teacher_name,
-                duty_day,
-                duty_area,
-                start_time,
-                end_time
-            `)
-            .eq("duty_day", today)
-            .order("start_time", {
-                ascending: true
-            });
+            .from("profiles")
+            .select("role, is_active, school_id")
+            .eq("id", user.id)
+            .maybeSingle();
 
-        if (todayError) throw todayError;
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            throw new Error("An active teacher account could not be verified.");
+        }
 
-        console.log("Today's teacher duty:", todayData);
+        const schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(profile.school_id);
 
-        // ==========================================
-        // GET COMPLETE WEEKLY SCHEDULE
-        // ==========================================
-
-        const {
-            data: scheduleData,
-            error: scheduleError
-        } = await supabaseClient
-            .from("teacher_duty")
-            .select(`
-                id,
-                teacher_name,
-                duty_day,
-                duty_area,
-                start_time,
-                end_time
-            `)
-            .not("duty_day", "is", null);
-
-        if (scheduleError) throw scheduleError;
-
-        console.log("Weekly duty schedule:", scheduleData);
-
-        // ==========================================
-        // FORMAT TIME
-        // ==========================================
+        const today = new Date(
+            schoolTimeContext.today + "T12:00:00Z"
+        ).toLocaleDateString("en-US", {
+            weekday: "long",
+            timeZone: "UTC"
+        });
 
         function formatDutyTime(time) {
-
             if (!time) return "Not specified";
 
-            const [hourPart, minutePart] = time.split(":");
+            const [hourPart, minutePart = "00"] = String(time).split(":");
+            let hours = Number.parseInt(hourPart, 10);
 
-            let hours = parseInt(hourPart, 10);
+            if (!Number.isFinite(hours) || hours < 0 || hours > 23) {
+                return "Not specified";
+            }
 
-            const minutes = minutePart;
-
+            const minutes = String(minutePart).padStart(2, "0").slice(0, 2);
             const period = hours >= 12 ? "PM" : "AM";
-
             hours = hours % 12 || 12;
 
             return `${hours}:${minutes} ${period}`;
         }
 
-        // ==========================================
-        // TODAY'S DUTY
-        // ==========================================
+        const columns = `
+            id,
+            teacher_name,
+            duty_day,
+            duty_area,
+            start_time,
+            end_time
+        `;
 
-        if (!todayData || todayData.length === 0) {
+        const {
+            data: todayData,
+            error: todayError
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_duty")
+                .select(columns)
+                .eq("school_id", profile.school_id)
+                .eq("duty_day", today)
+                .order("start_time", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
+        if (todayError) throw todayError;
+
+        const {
+            data: scheduleData,
+            error: scheduleError
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_duty")
+                .select(columns)
+                .eq("school_id", profile.school_id)
+                .not("duty_day", "is", null)
+                .order("duty_day", { ascending: true })
+                .order("start_time", { ascending: true })
+                .order("id", { ascending: true })
+        );
+
+        if (scheduleError) throw scheduleError;
+
+        if (!todayData?.length) {
             if (teacherDutyContainer) {
                 teacherDutyContainer.innerHTML = `
                     <div class="empty-state">
@@ -14973,153 +14973,165 @@ async function loadTeacherDuty() {
             }
 
             if (teacherTodayDuty) {
-                teacherTodayDuty.textContent =
-                    "No teacher on duty today.";
+                teacherTodayDuty.textContent = "No teacher on duty today.";
             }
-
         } else {
-
-            const todayHTML = todayData.map(duty => {
-
-                const dutyTime =
-                    `${formatDutyTime(duty.start_time)} - ${formatDutyTime(duty.end_time)}`;
-
-                return `
-                    <div class="admin-activity-item">
-
-                        <div class="admin-activity-dot"></div>
-
-                        <div>
-                            <strong>${duty.teacher_name}</strong>
-
-                            <span>
-                                ${duty.duty_area}
-                                •
-                                ${dutyTime}
-                            </span>
-                        </div>
-
-                    </div>
-                `;
-
-            }).join("");
-
             if (teacherDutyContainer) {
-                teacherDutyContainer.innerHTML = todayHTML;
+                teacherDutyContainer.replaceChildren();
+
+                todayData.forEach(duty => {
+                    const item = document.createElement("div");
+                    item.className = "admin-activity-item";
+
+                    const dot = document.createElement("div");
+                    dot.className = "admin-activity-dot";
+
+                    const details = document.createElement("div");
+                    const name = document.createElement("strong");
+                    name.textContent = duty.teacher_name || "Teacher";
+
+                    const description = document.createElement("span");
+                    description.textContent = [
+                        duty.duty_area || "Duty area not specified",
+                        formatDutyTime(duty.start_time) +
+                            " – " +
+                            formatDutyTime(duty.end_time)
+                    ].join(" • ");
+
+                    details.append(name, description);
+                    item.append(dot, details);
+                    teacherDutyContainer.appendChild(item);
+                });
             }
 
             if (teacherTodayDuty) {
-
-                const names = todayData.map(duty =>
-                    `${duty.teacher_name} — ${duty.duty_area}`
-                );
-
-                teacherTodayDuty.textContent = names.join(" | ");
+                teacherTodayDuty.textContent = todayData
+                    .map(duty =>
+                        `${duty.teacher_name || "Teacher"} — ${duty.duty_area || "Duty area not specified"}`
+                    )
+                    .join(" | ");
             }
         }
 
-// ==========================================
-// COMPLETE WEEKLY SCHEDULE - DAY CARDS
-// ==========================================
+        const dayOrder = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday"
+        ];
 
-const dayOrder = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday"
-];
+        if (teacherDutySchedule) {
+            teacherDutySchedule.replaceChildren();
 
-if (teacherDutySchedule) {
+            dayOrder.forEach(day => {
+                const duties = (scheduleData || []).filter(
+                    duty => duty.duty_day === day
+                );
 
-    const scheduleHTML = dayOrder.map(day => {
+                const card = document.createElement("div");
+                card.className =
+                    "teacher-duty-day-card" +
+                    (day === today ? " today-duty-card" : "");
 
-        const duties = (scheduleData || []).filter(
-            duty => duty.duty_day === day
-        );
+                const header = document.createElement("div");
+                header.className = "duty-day-card-header";
 
-        const isToday = day === today;
+                const headingGroup = document.createElement("div");
 
-        const teachersHTML = duties.length
-            ? duties.map(duty => `
-                <div class="duty-teacher-row">
+                const label = document.createElement("span");
+                label.className = "duty-day-label";
+                label.textContent = "WEEKLY DUTY";
 
-                    <div class="duty-teacher-icon">
-                        <i class="fas fa-user-tie"></i>
-                    </div>
+                const heading = document.createElement("h3");
+                heading.textContent = day;
 
-                    <div class="duty-teacher-info">
-                        <strong>${duty.teacher_name}</strong>
-                        <span>${duty.duty_area}</span>
-                    </div>
+                headingGroup.append(label, heading);
+                header.appendChild(headingGroup);
 
-                    <div class="duty-teacher-time">
-                        ${formatDutyTime(duty.start_time)}
-                        <span>to ${formatDutyTime(duty.end_time)}</span>
-                    </div>
+                if (day === today) {
+                    const todayBadge = document.createElement("span");
+                    todayBadge.className = "duty-today-badge";
+                    todayBadge.textContent = "TODAY";
+                    header.appendChild(todayBadge);
+                }
 
-                </div>
-            `).join("")
-            : `<p class="duty-no-assignment">No teachers assigned.</p>`;
+                const count = document.createElement("div");
+                count.className = "duty-teacher-count";
+                count.textContent =
+                    `${duties.length} ${duties.length === 1 ? "Teacher assigned" : "Teachers assigned"}`;
 
-        return `
-            <div class="teacher-duty-day-card ${isToday ? "today-duty-card" : ""}">
+                const list = document.createElement("div");
+                list.className = "duty-day-teachers";
 
-                <div class="duty-day-card-header">
+                if (!duties.length) {
+                    const empty = document.createElement("p");
+                    empty.className = "duty-no-assignment";
+                    empty.textContent = "No teachers assigned.";
+                    list.appendChild(empty);
+                } else {
+                    duties.forEach(duty => {
+                        const row = document.createElement("div");
+                        row.className = "duty-teacher-row";
 
-                    <div>
-                        <span class="duty-day-label">WEEKLY DUTY</span>
-                        <h3>${day}</h3>
-                    </div>
+                        const icon = document.createElement("div");
+                        icon.className = "duty-teacher-icon";
 
-                    ${isToday
-                        ? '<span class="duty-today-badge">TODAY</span>'
-                        : ''
-                    }
+                        const iconElement = document.createElement("i");
+                        iconElement.className = "fas fa-user-tie";
+                        iconElement.setAttribute("aria-hidden", "true");
+                        icon.appendChild(iconElement);
 
-                </div>
+                        const info = document.createElement("div");
+                        info.className = "duty-teacher-info";
 
-                <div class="duty-teacher-count">
-                    ${duties.length}
-                    ${duties.length === 1 ? "Teacher assigned" : "Teachers assigned"}
-                </div>
+                        const name = document.createElement("strong");
+                        name.textContent = duty.teacher_name || "Teacher";
 
-                <div class="duty-day-teachers">
-                    ${teachersHTML}
-                </div>
+                        const area = document.createElement("span");
+                        area.textContent = duty.duty_area || "Duty area not specified";
 
-            </div>
-        `;
+                        info.append(name, area);
 
-    }).join("");
+                        const time = document.createElement("div");
+                        time.className = "duty-teacher-time";
 
-    teacherDutySchedule.innerHTML = scheduleHTML;
-}
-        
+                        const start = document.createElement("span");
+                        start.textContent = formatDutyTime(duty.start_time);
+
+                        const end = document.createElement("span");
+                        end.textContent =
+                            "to " + formatDutyTime(duty.end_time);
+
+                        time.append(start, end);
+                        row.append(icon, info, time);
+                        list.appendChild(row);
+                    });
+                }
+
+                card.append(header, count, list);
+                teacherDutySchedule.appendChild(card);
+            });
+        }
+
         console.log(
-            "Weekly teacher duty loaded successfully."
+            "Teacher duty schedule loaded for school:",
+            profile.school_id
         );
 
     } catch (error) {
-
         console.error("Teacher duty error:", error);
 
         if (teacherDutyContainer) {
-            teacherDutyContainer.innerHTML = `
-                <div class="empty-state">
-                    <p>Unable to load today's teacher duty.</p>
-                </div>
-            `;
+            teacherDutyContainer.textContent =
+                "Unable to load today's teacher duty.";
         }
 
         if (teacherDutySchedule) {
-            teacherDutySchedule.innerHTML = `
-                <div class="empty-state">
-                    <p>Unable to load weekly duty schedule.</p>
-                </div>
-            `;
+            teacherDutySchedule.textContent =
+                "Unable to load the weekly duty schedule.";
         }
 
         if (teacherTodayDuty) {
@@ -15128,8 +15140,6 @@ if (teacherDutySchedule) {
         }
     }
 }
-
-// ==========================================
 // LOAD TEACHER DUTY PAGE
 // ==========================================
 
