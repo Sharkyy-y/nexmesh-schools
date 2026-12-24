@@ -177,6 +177,7 @@
                         type="text"
                         id="announcementTitle"
                         placeholder="e.g. School closes early on Friday"
+                        maxlength="150"
                         required
                     >
 
@@ -194,6 +195,7 @@
                     <textarea
                         id="announcementMessage"
                         placeholder="Write your announcement here..."
+                        maxlength="10000"
                         required
                     ></textarea>
 
@@ -244,35 +246,8 @@
                     </label>
 
                     <select id="announcementClass">
-
-                        <option value="all">
-                            All Classes
-                        </option>
-
-                        <option value="Grade 7">
-                            Grade 7
-                        </option>
-
-                        <option value="Grade 8">
-                            Grade 8
-                        </option>
-
-                        <option value="Grade 9">
-                            Grade 9
-                        </option>
-
-                        <option value="Grade 10">
-                            Grade 10
-                        </option>
-
-                        <option value="Grade 11">
-                            Grade 11
-                        </option>
-
-                        <option value="Grade 12">
-                            Grade 12
-                        </option>
-
+                        <option value="all">All Classes</option>
+                        <option value="" disabled>Loading classes...</option>
                     </select>
 
                 </div>
