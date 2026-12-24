@@ -12753,11 +12753,14 @@ async function loadTeacherAssignmentSubjects() {
         const {
             data: teacherSubjects,
             error: teacherSubjectsError
-        } = await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", user.id)
-            .eq("school_id", profile.school_id);
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", user.id)
+                .eq("school_id", profile.school_id)
+                .order("subject_id", { ascending: true })
+        );
 
         if (teacherSubjectsError) throw teacherSubjectsError;
 
@@ -12775,10 +12778,16 @@ async function loadTeacherAssignmentSubjects() {
         const {
             data: subjects,
             error: subjectsError
-        } = await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .in("id", subjectIds);
+        } = await nexmeshFetchInChunks(
+            subjectIds,
+            ids => supabaseClient
+                .from("subjects")
+                .select("id, name, code")
+                .in("id", ids)
+                .eq("school_id", profile.school_id)
+                .order("name")
+                .order("id", { ascending: true })
+        );
 
         if (subjectsError) throw subjectsError;
 
@@ -12787,11 +12796,15 @@ async function loadTeacherAssignmentSubjects() {
         const {
             data: enrolments,
             error: enrolmentError
-        } = await supabaseClient
-            .from("student_subjects")
-            .select("subject_id, student_id")
-            .in("subject_id", subjectIds)
-            .eq("school_id", profile.school_id);
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("student_subjects")
+                .select("subject_id, student_id")
+                .in("subject_id", subjectIds)
+                .eq("school_id", profile.school_id)
+                .order("subject_id", { ascending: true })
+                .order("student_id", { ascending: true })
+        );
 
         if (enrolmentError) throw enrolmentError;
 
@@ -12805,11 +12818,16 @@ async function loadTeacherAssignmentSubjects() {
             const {
                 data: students,
                 error: studentsError
-            } = await supabaseClient
-                .from("students")
-                .select("id, class_name")
-                .in("id", studentIds)
-                .eq("school_id", profile.school_id);
+            } = await nexmeshFetchInChunks(
+                studentIds,
+                ids => supabaseClient
+                    .from("students")
+                    .select("id, class_name")
+                    .in("id", ids)
+                    .eq("school_id", profile.school_id)
+                    .eq("is_active", true)
+                    .order("id", { ascending: true })
+            );
 
             if (studentsError) throw studentsError;
 
@@ -13188,11 +13206,14 @@ async function loadTeacherAssignments() {
         const {
             data: teacherSubjects,
             error: subjectError
-        } = await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", user.id)
-            .eq("school_id", teacherProfile.school_id);
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", user.id)
+                .eq("school_id", teacherProfile.school_id)
+                .order("subject_id", { ascending: true })
+        );
 
         if (subjectError) throw subjectError;
 
@@ -13209,20 +13230,23 @@ async function loadTeacherAssignments() {
         const {
             data: assignments,
             error: assignmentError
-        } = await supabaseClient
-            .from("assignments")
-            .select(`
-                id,
-                subject_id,
-                class_name,
-                title,
-                description,
-                due_date,
-                created_at
-            `)
-            .eq("school_id", teacherProfile.school_id)
-            .in("subject_id", subjectIds)
-            .order("due_date", { ascending: true });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("assignments")
+                .select(`
+                    id,
+                    subject_id,
+                    class_name,
+                    title,
+                    description,
+                    due_date,
+                    created_at
+                `)
+                .eq("school_id", teacherProfile.school_id)
+                .in("subject_id", subjectIds)
+                .order("due_date", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
         if (assignmentError) throw assignmentError;
 
@@ -13232,10 +13256,15 @@ async function loadTeacherAssignments() {
 
         if (assignmentSubjectIds.length) {
             const { data: subjectDetails, error: subjectDetailsError } =
-                await supabaseClient
-                    .from("subjects")
-                    .select("id, name, code")
-                    .in("id", assignmentSubjectIds);
+                await nexmeshFetchInChunks(
+                    assignmentSubjectIds,
+                    ids => supabaseClient
+                        .from("subjects")
+                        .select("id, name, code")
+                        .in("id", ids)
+                        .eq("school_id", teacherProfile.school_id)
+                        .order("id", { ascending: true })
+                );
 
             if (subjectDetailsError) {
                 console.warn("Teacher assignment subject names unavailable:", subjectDetailsError);
@@ -13261,10 +13290,14 @@ async function loadTeacherAssignments() {
         const {
             data: submissionRows,
             error: submissionCountError
-        } = await supabaseClient
-            .from("submissions")
-            .select("id, assignment_id")
-            .in("assignment_id", assignmentIds);
+        } = await nexmeshFetchInChunks(
+            assignmentIds,
+            ids => supabaseClient
+                .from("submissions")
+                .select("id, assignment_id")
+                .in("assignment_id", ids)
+                .order("id", { ascending: true })
+        );
 
         if (submissionCountError) {
             console.error("Teacher assignment submission counts error:", submissionCountError);
@@ -13377,11 +13410,14 @@ async function toggleTeacherAssignmentSubmissions(assignmentId) {
         const {
             data: submissions,
             error: submissionsError
-        } = await supabaseClient
-            .from("submissions")
-            .select("id, student_id, submission_text, submitted_at, status, file_path")
-            .eq("assignment_id", assignmentId)
-            .order("submitted_at", { ascending: false });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("submissions")
+                .select("id, student_id, submission_text, submitted_at, status, file_path")
+                .eq("assignment_id", assignmentId)
+                .order("submitted_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
         if (submissionsError) throw submissionsError;
 
@@ -13398,10 +13434,14 @@ async function toggleTeacherAssignmentSubmissions(assignmentId) {
         const {
             data: students,
             error: studentsError
-        } = await supabaseClient
-            .from("students")
-            .select("id, full_name, admission_number, class_name")
-            .in("id", studentIds);
+        } = await nexmeshFetchInChunks(
+            studentIds,
+            ids => supabaseClient
+                .from("students")
+                .select("id, full_name, admission_number, class_name")
+                .in("id", ids)
+                .order("id", { ascending: true })
+        );
 
         if (studentsError) {
             console.error("Teacher submission student lookup error:", studentsError);
@@ -14088,10 +14128,13 @@ async function loadTeacherAnnouncements() {
         const {
             data: announcements,
             error
-        } = await supabaseClient
-            .from("announcements")
-            .select("id, title, message, target_role, target_class, created_at, created_by")
-            .order("created_at", { ascending: false });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("announcements")
+                .select("id, title, message, target_role, target_class, created_at, created_by")
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
         if (error) throw error;
 
@@ -25605,13 +25648,14 @@ async function initialiseTeacherMessages() {
         const {
             data,
             error
-        } = await supabaseClient
-            .from("parent_teacher_messages")
-            .select("*")
-            .eq("teacher_id", user.id)
-            .order("created_at", {
-                ascending: false
-            });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("parent_teacher_messages")
+                .select("*")
+                .eq("teacher_id", user.id)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
         if (error) {
 
@@ -25643,10 +25687,14 @@ async function initialiseTeacherMessages() {
             const {
                 data: students,
                 error: studentsError
-            } = await supabaseClient
-                .from("students")
-                .select("id, full_name, admission_number, class_name")
-                .in("id", studentIds);
+            } = await nexmeshFetchInChunks(
+                studentIds,
+                ids => supabaseClient
+                    .from("students")
+                    .select("id, full_name, admission_number, class_name")
+                    .in("id", ids)
+                    .order("id", { ascending: true })
+            );
 
             if (studentsError) {
                 console.error(
@@ -25678,10 +25726,14 @@ async function initialiseTeacherMessages() {
             const {
                 data: subjects,
                 error: subjectsError
-            } = await supabaseClient
-                .from("subjects")
-                .select("id, name, code")
-                .in("id", subjectIds);
+            } = await nexmeshFetchInChunks(
+                subjectIds,
+                ids => supabaseClient
+                    .from("subjects")
+                    .select("id, name, code")
+                    .in("id", ids)
+                    .order("id", { ascending: true })
+            );
 
             if (subjectsError) {
                 console.error(
