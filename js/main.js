@@ -14522,16 +14522,23 @@ async function loadTeacherTimetable() {
             error: profileError
         } = await supabaseClient
             .from("profiles")
-            .select("full_name, email, role")
+            .select("full_name, email, role, is_active, school_id")
             .eq("id", user.id)
-            .single();
+            .maybeSingle();
 
         if (profileError) throw profileError;
 
-        if (profile.role !== "teacher") {
-            console.error("This account is not a teacher.");
-            return;
+        if (
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            throw new Error("An active teacher account could not be verified.");
         }
+
+        const schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(profile.school_id);
 
         if (teacherNameElement) {
             teacherNameElement.textContent =
@@ -14539,16 +14546,25 @@ async function loadTeacherTimetable() {
         }
 
         // TODAY'S DATE
-        const today = new Date().toLocaleDateString(
-            "en-US",
-            { weekday: "long" }
+        const todayDate = new Date(
+            schoolTimeContext.today + "T12:00:00Z"
         );
+
+        const today = todayDate.toLocaleDateString("en-US", {
+            weekday: "long",
+            timeZone: "UTC"
+        });
 
         if (todayElement) {
             todayElement.textContent =
-                `${today} · ${new Date().toLocaleDateString(
-                    "en-GB",
-                    { day: "numeric", month: "long", year: "numeric" }
+                `${today} · ${todayDate.toLocaleDateString(
+                    schoolTimeContext.locale || "en-KE",
+                    {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                        timeZone: "UTC"
+                    }
                 )}`;
         }
 
@@ -14556,21 +14572,26 @@ async function loadTeacherTimetable() {
         const {
             data: timetable,
             error: timetableError
-        } = await supabaseClient
-            .from("timetable")
-            .select(`
-                id,
-                class_name,
-                subject_id,
-                teacher_id,
-                teacher_name,
-                room,
-                day_of_week,
-                start_time,
-                end_time
-            `)
-            .eq("teacher_id", user.id)
-            .order("start_time", { ascending: true });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("timetable")
+                .select(`
+                    id,
+                    class_name,
+                    subject_id,
+                    teacher_id,
+                    teacher_name,
+                    room,
+                    day_of_week,
+                    start_time,
+                    end_time
+                `)
+                .eq("teacher_id", user.id)
+                .eq("school_id", profile.school_id)
+                .order("day_of_week")
+                .order("start_time", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
         if (timetableError) throw timetableError;
 
@@ -14580,10 +14601,15 @@ async function loadTeacherTimetable() {
 
         if (timetableSubjectIds.length) {
             const { data: subjectDetails, error: subjectDetailsError } =
-                await supabaseClient
-                    .from("subjects")
-                    .select("id, name, code")
-                    .in("id", timetableSubjectIds);
+                await nexmeshFetchInChunks(
+                    timetableSubjectIds,
+                    ids => supabaseClient
+                        .from("subjects")
+                        .select("id, name, code")
+                        .in("id", ids)
+                        .eq("school_id", profile.school_id)
+                        .order("id", { ascending: true })
+                );
 
             if (subjectDetailsError) {
                 console.warn("Teacher timetable subject names unavailable:", subjectDetailsError);
@@ -14789,7 +14815,9 @@ async function loadTeacherTimetable() {
         }
 
         // SUBJECT FILTER — ONE LISTENER ONLY
-        subjectSelect.addEventListener("change", function () {
+        if (subjectSelect.dataset.teacherTimetableBound !== "true") {
+            subjectSelect.dataset.teacherTimetableBound = "true";
+            subjectSelect.addEventListener("change", function () {
 
             const selectedSubject = this.value;
 
@@ -14820,7 +14848,8 @@ async function loadTeacherTimetable() {
                     `${selectedSubjectData.name} teaching schedule`;
             }
 
-        });
+            });
+        }
 
     } catch (error) {
 
