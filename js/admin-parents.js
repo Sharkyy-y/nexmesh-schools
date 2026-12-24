@@ -176,6 +176,81 @@ function addParentDirectoryStyles() {
             background: #14532d;
         }
 
+        .parent-links-action {
+            background: #0f766e;
+        }
+
+        .parent-links-action:hover {
+            background: #115e59;
+        }
+
+        .parent-link-option {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(130px, 170px);
+            align-items: center;
+            gap: 14px;
+            padding: 13px 14px;
+            border: 1px solid #e5e7eb;
+            border-radius: 11px;
+            background: #fff;
+        }
+
+        .parent-link-main {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            min-width: 0;
+            cursor: pointer;
+        }
+
+        .parent-link-main input {
+            width: 18px;
+            height: 18px;
+            flex: 0 0 auto;
+            accent-color: #15803d;
+        }
+
+        .parent-link-student-details {
+            display: block;
+            min-width: 0;
+        }
+
+        .parent-link-student-details strong {
+            display: block;
+            color: #1f2937;
+            font-size: 13px;
+            overflow-wrap: anywhere;
+        }
+
+        .parent-link-student-details small {
+            display: block;
+            margin-top: 4px;
+            color: #64748b;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .parent-link-relationship {
+            width: 100%;
+            min-width: 0;
+            padding: 9px 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            background: #fff;
+            font-size: 12px;
+        }
+
+        .parent-link-relationship:disabled {
+            background: #f8fafc;
+            color: #94a3b8;
+        }
+
+        @media (max-width: 520px) {
+            .parent-link-option {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
         .parent-directory-empty {
             padding: 45px 20px;
             text-align: center;
@@ -484,6 +559,15 @@ function renderAdminParents() {
                             >
                                 ✏️ Edit Parent
                             </button>
+
+                            <button
+                                type="button"
+                                class="parent-action-button parent-links-action"
+                                data-parent-action="links"
+                                data-parent-id="${escapeParentHTML(parent.id)}"
+                            >
+                                🔗 Manage Students
+                            </button>
                         </div>
 
                     </div>
@@ -636,6 +720,386 @@ async function saveEditedParent(event) {
 }
 
 // ==========================================
+// MANAGE A PARENT'S LINKED STUDENTS
+// ==========================================
+
+let adminParentLinkState = {
+    parentId: "",
+    schoolId: "",
+    currentLinkCount: 0,
+    previousFocus: null,
+    previousBodyOverflow: ""
+};
+
+const parentRelationshipOptions = [
+    "Parent",
+    "Mother",
+    "Father",
+    "Guardian",
+    "Grandparent",
+    "Other"
+];
+
+function normalizeParentRelationship(value) {
+    const normalized = String(value || "Parent").trim().toLowerCase();
+
+    return parentRelationshipOptions.find(
+        option => option.toLowerCase() === normalized
+    ) || "Other";
+}
+
+async function getAdminParentLinkSchoolId() {
+    const {
+        data: { user },
+        error: userError
+    } = await supabaseClient.auth.getUser();
+
+    if (userError || !user) {
+        throw new Error("Your session has expired. Please sign in again.");
+    }
+
+    const {
+        data: profile,
+        error: profileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, school_id, is_active")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        profileError ||
+        !profile ||
+        profile.role !== "admin" ||
+        profile.is_active !== true ||
+        !profile.school_id
+    ) {
+        throw new Error("Active administrator access could not be verified.");
+    }
+
+    const {
+        data: assurance,
+        error: assuranceError
+    } = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
+
+    if (assuranceError || assurance?.currentLevel !== "aal2") {
+        throw new Error("Administrator MFA verification is required. Please sign in again.");
+    }
+
+    return profile.school_id;
+}
+
+function renderParentStudentLinkOptions(students, currentLinks) {
+    const container = parentElement("parentLinksStudentList");
+
+    if (!container) return;
+
+    const linksByStudent = new Map(
+        currentLinks.map(link => [
+            String(link.student_id),
+            normalizeParentRelationship(link.relationship)
+        ])
+    );
+
+    if (!students.length) {
+        container.innerHTML = `
+            <div class="parent-directory-empty">
+                <h3>No students found</h3>
+                <p>There are no student records available in this school.</p>
+            </div>
+        `;
+
+        return;
+    }
+
+    container.innerHTML = students.map(student => {
+        const studentId = String(student.id);
+        const isLinked = linksByStudent.has(studentId);
+        const isActive = student.is_active === true;
+        const relationship = linksByStudent.get(studentId) || "Parent";
+        const disabled = !isActive && !isLinked;
+        const details = [
+            student.admission_number
+                ? "Admission: " + student.admission_number
+                : "",
+            student.class_name
+                ? "Class: " + student.class_name
+                : "",
+            !isActive ? "Inactive student" : ""
+        ].filter(Boolean).join(" · ");
+
+        const relationshipOptions = parentRelationshipOptions.map(option => `
+            <option
+                value="${escapeParentHTML(option)}"
+                ${option === relationship ? "selected" : ""}
+            >${escapeParentHTML(option)}</option>
+        `).join("");
+
+        return `
+            <div class="parent-link-option" data-parent-link-item>
+                <label class="parent-link-main">
+                    <input
+                        type="checkbox"
+                        class="parent-link-checkbox"
+                        data-student-id="${escapeParentHTML(studentId)}"
+                        ${isLinked ? "checked" : ""}
+                        ${disabled ? "disabled" : ""}
+                    >
+
+                    <span class="parent-link-student-details">
+                        <strong>${escapeParentHTML(student.full_name || "Unnamed student")}</strong>
+                        <small>${escapeParentHTML(details || "Student record")}</small>
+                    </span>
+                </label>
+
+                <select
+                    class="parent-link-relationship"
+                    aria-label="Relationship to ${escapeParentHTML(student.full_name || "student")}"
+                    ${!isLinked || disabled ? "disabled" : ""}
+                >
+                    ${relationshipOptions}
+                </select>
+            </div>
+        `;
+    }).join("");
+}
+
+async function openManageParentLinksModal(parentId, triggerButton) {
+    const parent = adminParents.find(
+        item => String(item.id) === String(parentId)
+    );
+
+    const modal = parentElement("manageParentLinksModal");
+    const list = parentElement("parentLinksStudentList");
+    const message = parentElement("parentLinksMessage");
+
+    if (!parent || !modal || !list) {
+        alert("Parent account could not be opened.");
+        return;
+    }
+
+    adminParentLinkState = {
+        parentId: String(parentId),
+        schoolId: "",
+        currentLinkCount: 0,
+        previousFocus: triggerButton || document.activeElement,
+        previousBodyOverflow: document.body.style.overflow
+    };
+
+    parentElement("manageParentLinksId").value = String(parentId);
+    setParentText("manageParentLinksName", parent.full_name || "Parent");
+    if (message) {
+        message.textContent = "";
+        message.style.color = "";
+    }
+
+    list.innerHTML = `
+        <div class="parents-loading">
+            <div class="parents-spinner"></div>
+            <span>Loading students and current links...</span>
+        </div>
+    `;
+
+    modal.style.display = "block";
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+
+    try {
+        const schoolId = await getAdminParentLinkSchoolId();
+        adminParentLinkState.schoolId = schoolId;
+
+        const [studentsResult, linksResult] = await Promise.all([
+            supabaseClient
+                .from("students")
+                .select("id, full_name, admission_number, class_name, is_active")
+                .eq("school_id", schoolId)
+                .order("class_name", { ascending: true })
+                .order("full_name", { ascending: true }),
+
+            supabaseClient
+                .from("parent_students")
+                .select("student_id, relationship")
+                .eq("parent_id", parentId)
+                .eq("school_id", schoolId)
+        ]);
+
+        if (studentsResult.error) {
+            throw studentsResult.error;
+        }
+
+        if (linksResult.error) {
+            throw linksResult.error;
+        }
+
+        const students = Array.isArray(studentsResult.data)
+            ? studentsResult.data
+            : [];
+
+        const currentLinks = Array.isArray(linksResult.data)
+            ? linksResult.data
+            : [];
+
+        adminParentLinkState.currentLinkCount = currentLinks.length;
+
+        renderParentStudentLinkOptions(students, currentLinks);
+
+        const firstCheckbox = list.querySelector(
+            ".parent-link-checkbox:not(:disabled)"
+        );
+
+        if (firstCheckbox) {
+            firstCheckbox.focus();
+        } else {
+            parentElement("closeParentLinksModal")?.focus();
+        }
+
+    } catch (error) {
+        console.error("LOAD PARENT STUDENT LINKS ERROR:", error);
+
+        list.innerHTML = `
+            <div class="parent-directory-empty">
+                <h3>Unable to load student links</h3>
+                <p>Refresh the page and try again. Your existing links have not been changed.</p>
+            </div>
+        `;
+
+        if (message) {
+            message.textContent =
+                error.message || "Unable to load student links.";
+            message.style.color = "#dc2626";
+        }
+    }
+}
+
+function closeManageParentLinksModal() {
+    const modal = parentElement("manageParentLinksModal");
+
+    if (!modal || parentElement("saveParentLinks")?.disabled) {
+        return;
+    }
+
+    modal.style.display = "none";
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow =
+        adminParentLinkState.previousBodyOverflow || "";
+
+    const previousFocus = adminParentLinkState.previousFocus;
+
+    if (previousFocus && typeof previousFocus.focus === "function") {
+        previousFocus.focus();
+    }
+
+    adminParentLinkState = {
+        parentId: "",
+        schoolId: "",
+        currentLinkCount: 0,
+        previousFocus: null,
+        previousBodyOverflow: ""
+    };
+}
+
+async function saveParentStudentLinks() {
+    const parentId = adminParentLinkState.parentId;
+    const list = parentElement("parentLinksStudentList");
+    const saveButton = parentElement("saveParentLinks");
+    const message = parentElement("parentLinksMessage");
+
+    if (!parentId || !list || !saveButton) {
+        return;
+    }
+
+    const selectedLinks = Array.from(
+        list.querySelectorAll(".parent-link-checkbox:checked")
+    ).map(checkbox => {
+        const item = checkbox.closest("[data-parent-link-item]");
+        const relationship = item?.querySelector(
+            ".parent-link-relationship"
+        );
+
+        return {
+            student_id: checkbox.dataset.studentId,
+            relationship: relationship?.value || "Parent"
+        };
+    });
+
+    if (
+        selectedLinks.length === 0 &&
+        adminParentLinkState.currentLinkCount > 0 &&
+        !window.confirm(
+            "This will unlink every student from this parent. Continue?"
+        )
+    ) {
+        return;
+    }
+
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+    if (message) {
+        message.textContent = "Saving student links securely...";
+        message.style.color = "#64748b";
+    }
+
+    try {
+        const {
+            data,
+            error
+        } = await supabaseClient.rpc(
+            "admin_sync_parent_student_links",
+            {
+                p_parent_id: parentId,
+                p_links: selectedLinks
+            }
+        );
+
+        if (error) {
+            console.error("SAVE PARENT STUDENT LINKS ERROR:", error);
+
+            if (error.code === "42501") {
+                throw new Error(
+                    "Administrator access or MFA verification has expired. Please sign in again."
+                );
+            }
+
+            throw new Error(
+                "Student links could not be saved. Refresh the page and try again."
+            );
+        }
+
+        if (!data || data.success !== true) {
+            throw new Error(
+                "The server did not confirm that the student links were saved."
+            );
+        }
+
+        if (message) {
+            message.textContent =
+                `Student links saved successfully. ${data.linked_students} student(s) linked.`;
+            message.style.color = "#15803d";
+        }
+
+        await loadAdminParents();
+
+        window.setTimeout(() => {
+            saveButton.disabled = false;
+            closeManageParentLinksModal();
+        }, 700);
+
+    } catch (error) {
+        console.error("PARENT LINK SAVE ERROR:", error);
+
+        if (message) {
+            message.textContent =
+                error.message || "Unable to save student links.";
+            message.style.color = "#dc2626";
+        }
+
+        saveButton.disabled = false;
+        saveButton.textContent = "Save Student Links";
+    }
+}
+
+
+// ==========================================
 // EVENT LISTENERS
 // ==========================================
 
@@ -655,6 +1119,10 @@ if (parentsContainer) {
 
         if (action === "edit") {
             openEditParentModal(parentId);
+        }
+
+        if (action === "links") {
+            openManageParentLinksModal(parentId, button);
         }
     });
 }
@@ -724,6 +1192,79 @@ if (refreshParentsButton) {
         loadAdminParents
     );
 }
+
+// Manage linked students modal
+const manageParentLinksModal = parentElement("manageParentLinksModal");
+const saveParentLinksButton = parentElement("saveParentLinks");
+
+if (manageParentLinksModal) {
+    [
+        "closeParentLinksModal",
+        "cancelParentLinks"
+    ].forEach(id => {
+        const button = parentElement(id);
+
+        if (button && !button.dataset.initialized) {
+            button.dataset.initialized = "true";
+            button.addEventListener(
+                "click",
+                closeManageParentLinksModal
+            );
+        }
+    });
+
+    if (!manageParentLinksModal.dataset.initialized) {
+        manageParentLinksModal.dataset.initialized = "true";
+
+        manageParentLinksModal.addEventListener("click", event => {
+            if (event.target === manageParentLinksModal) {
+                closeManageParentLinksModal();
+            }
+        });
+    }
+}
+
+if (saveParentLinksButton && !saveParentLinksButton.dataset.initialized) {
+    saveParentLinksButton.dataset.initialized = "true";
+    saveParentLinksButton.addEventListener(
+        "click",
+        saveParentStudentLinks
+    );
+}
+
+const parentLinksStudentList = parentElement("parentLinksStudentList");
+
+if (parentLinksStudentList && !parentLinksStudentList.dataset.initialized) {
+    parentLinksStudentList.dataset.initialized = "true";
+
+    parentLinksStudentList.addEventListener("change", event => {
+        if (!event.target.matches(".parent-link-checkbox")) {
+            return;
+        }
+
+        const item = event.target.closest("[data-parent-link-item]");
+        const relationship = item?.querySelector(
+            ".parent-link-relationship"
+        );
+
+        if (relationship && !event.target.disabled) {
+            relationship.disabled = !event.target.checked;
+        }
+    });
+}
+
+document.addEventListener("keydown", event => {
+    const modal = parentElement("manageParentLinksModal");
+
+    if (
+        event.key === "Escape" &&
+        modal &&
+        modal.style.display === "block"
+    ) {
+        closeManageParentLinksModal();
+    }
+});
+
 
 // ==========================================
 // START PARENT MANAGEMENT
