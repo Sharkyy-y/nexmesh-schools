@@ -16870,12 +16870,41 @@ async function initTeacherGradeEntry() {
         return;
     }
 
+    const {
+        data: teacherProfile,
+        error: teacherProfileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        teacherProfileError ||
+        !teacherProfile ||
+        teacherProfile.role !== "teacher" ||
+        teacherProfile.is_active !== true ||
+        !teacherProfile.school_id
+    ) {
+        subjectSelect.innerHTML =
+            '<option value="">Active teacher access required</option>';
+        studentList.textContent =
+            "Your active teacher and school access could not be verified.";
+        return;
+    }
+
+    const teacherSchoolId = teacherProfile.school_id;
+
     // Load only this teacher's assigned subjects.
     const { data: assignments, error: assignmentError } =
-        await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", user.id);
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", user.id)
+                .eq("school_id", teacherSchoolId)
+                .order("subject_id", { ascending: true })
+        );
 
     if (assignmentError) {
         console.error("Teacher subjects:", assignmentError);
@@ -16908,11 +16937,16 @@ async function initTeacherGradeEntry() {
     }
 
     const { data: subjects, error: subjectsError } =
-        await supabaseClient
-            .from("subjects")
-            .select("id, name, code")
-            .in("id", subjectIds)
-            .order("name");
+        await nexmeshFetchInChunks(
+            subjectIds,
+            ids => supabaseClient
+                .from("subjects")
+                .select("id, name, code")
+                .in("id", ids)
+                .eq("school_id", teacherSchoolId)
+                .order("name")
+                .order("id", { ascending: true })
+        );
 
     if (subjectsError) {
         console.error("Subjects:", subjectsError);
@@ -17005,10 +17039,14 @@ async function loadAssessmentStudents() {
     studentList.textContent = "Loading enrolled students...";
 
     const { data: enrollments, error: enrollmentError } =
-        await supabaseClient
-            .from("student_subjects")
-            .select("student_id")
-            .eq("subject_id", subjectId);
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("student_subjects")
+                .select("student_id")
+                .eq("subject_id", subjectId)
+                .eq("school_id", teacherSchoolId)
+                .order("student_id", { ascending: true })
+        );
 
     if (enrollmentError) {
         console.error("Student enrollments:", enrollmentError);
@@ -17033,11 +17071,17 @@ async function loadAssessmentStudents() {
     }
 
     const { data: students, error: studentsError } =
-        await supabaseClient
-            .from("students")
-            .select("id, full_name, admission_number, class_name")
-            .in("id", studentIds)
-            .order("full_name");
+        await nexmeshFetchInChunks(
+            studentIds,
+            ids => supabaseClient
+                .from("students")
+                .select("id, full_name, admission_number, class_name")
+                .in("id", ids)
+                .eq("school_id", teacherSchoolId)
+                .eq("is_active", true)
+                .order("full_name")
+                .order("id", { ascending: true })
+        );
 
     if (studentsError) {
         console.error("Enrolled students:", studentsError);
@@ -17173,6 +17217,13 @@ assessmentForm.addEventListener("submit", async function (event) {
 
     const maxScore = Number(maxScoreInput.value);
     const score = Number(selectedStudentScore.value);
+    const comment = selectedStudentComment.value.trim();
+
+    if (assessmentName.length > 150 || comment.length > 500) {
+        assessmentMessage.textContent =
+            "Assessment names must be 150 characters or fewer and comments 500 characters or fewer.";
+        return;
+    }
 
     if (
         !Number.isInteger(academicYear) ||
@@ -17213,10 +17264,12 @@ assessmentForm.addEventListener("submit", async function (event) {
         .select("id")
         .eq("student_id", selectedStudent.id)
         .eq("subject_id", subjectId)
+        .eq("school_id", teacherSchoolId)
         .eq("academic_year", academicYear)
         .eq("term", term)
         .eq("exam_type", examType)
-        .ilike("assessment", assessmentName);
+        .eq("assessment", assessmentName)
+        .limit(1);
 
     if (duplicateCheckError) {
         console.error("Duplicate assessment check:", duplicateCheckError);
@@ -17247,7 +17300,7 @@ assessmentForm.addEventListener("submit", async function (event) {
                 exam_type: examType,
                 score: score,
                 max_score: maxScore,
-                comments: selectedStudentComment.value.trim() || null
+                comments: comment || null
             });
 
         if (saveError) {
@@ -17267,6 +17320,11 @@ assessmentForm.addEventListener("submit", async function (event) {
         if (typeof loadTeacherGrades === "function") {
             await loadTeacherGrades();
         }
+
+    } catch (error) {
+        console.error("Teacher grade creation error:", error);
+        assessmentMessage.textContent =
+            error.message || "Unable to save student marks. Please try again.";
 
     } finally {
         saveButton.disabled = false;
