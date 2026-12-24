@@ -194,6 +194,7 @@ const {
             const pageSize = 500;
             let parentOffset = 0;
 
+            // Fetch parent accounts in deterministic pages.
             while (true) {
                 const { data, error } = await supabase
                     .from("profiles")
@@ -209,6 +210,7 @@ const {
                     .eq("is_active", true)
                     .eq("school_id", schoolId)
                     .order("full_name", { ascending: true })
+                    .order("id", { ascending: true })
                     .range(
                         parentOffset,
                         parentOffset + pageSize - 1
@@ -235,9 +237,26 @@ const {
                 parent => parent.id as string
             );
 
-            const links: Record<string, unknown>[] = [];
+            const linksByParent = new Map<
+                string,
+                Record<string, unknown>[]
+            >();
 
-            if (parentIds.length > 0) {
+            // Keep each relationship request bounded and page in a
+            // stable order so large schools do not exceed URL limits
+            // or omit records between pages.
+            const parentBatchSize = 200;
+
+            for (
+                let parentBatchOffset = 0;
+                parentBatchOffset < parentIds.length;
+                parentBatchOffset += parentBatchSize
+            ) {
+                const parentIdBatch = parentIds.slice(
+                    parentBatchOffset,
+                    parentBatchOffset + parentBatchSize
+                );
+
                 let linkOffset = 0;
 
                 while (true) {
@@ -255,7 +274,9 @@ const {
                             )
                         `)
                         .eq("school_id", schoolId)
-                        .in("parent_id", parentIds)
+                        .in("parent_id", parentIdBatch)
+                        .order("parent_id", { ascending: true })
+                        .order("student_id", { ascending: true })
                         .range(
                             linkOffset,
                             linkOffset + pageSize - 1
@@ -274,7 +295,14 @@ const {
                         );
                     }
 
-                    links.push(...(data || []));
+                    for (const link of data || []) {
+                        const parentId = link.parent_id as string;
+                        const parentLinks =
+                            linksByParent.get(parentId) || [];
+
+                        parentLinks.push(link);
+                        linksByParent.set(parentId, parentLinks);
+                    }
 
                     if (!data || data.length < pageSize) break;
 
@@ -283,9 +311,8 @@ const {
             }
 
             const parentsWithStudents = parents.map(parent => {
-                const parentLinks = links.filter(
-                    link => link.parent_id === parent.id
-                );
+                const parentLinks =
+                    linksByParent.get(parent.id as string) || [];
 
                 return {
                     ...parent,
