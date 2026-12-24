@@ -10546,12 +10546,17 @@ async function loadTeacherGrades() {
             error: teacherError
         } = await supabaseClient
             .from("profiles")
-            .select("id, full_name, role")
+            .select("id, full_name, role, is_active, school_id")
             .eq("id", user.id)
             .eq("role", "teacher")
-            .single();
+            .maybeSingle();
 
-        if (teacherError || !teacher) {
+        if (
+            teacherError ||
+            !teacher ||
+            teacher.is_active !== true ||
+            !teacher.school_id
+        ) {
 
             console.error(
                 "Teacher profile error:",
@@ -10571,9 +10576,14 @@ async function loadTeacherGrades() {
             data: teacherSubjects,
             error: subjectsError
         } = await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", teacher.id);
+            await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", teacher.id)
+                .eq("school_id", teacher.school_id)
+                .order("subject_id", { ascending: true })
+        );
 
         if (subjectsError) {
 
@@ -10596,10 +10606,15 @@ async function loadTeacherGrades() {
 
         if (assignedSubjectIds.length) {
             const { data: subjectDetails, error: subjectDetailsError } =
-                await supabaseClient
-                    .from("subjects")
-                    .select("id, name, code")
-                    .in("id", assignedSubjectIds);
+                await nexmeshFetchInChunks(
+                    assignedSubjectIds,
+                    ids => supabaseClient
+                        .from("subjects")
+                        .select("id, name, code")
+                        .in("id", ids)
+                        .eq("school_id", teacher.school_id)
+                        .order("id", { ascending: true })
+                );
 
             if (subjectDetailsError) {
                 console.error("Teacher subject details error:", subjectDetailsError);
@@ -10661,7 +10676,9 @@ async function loadTeacherGrades() {
 
         // SUBJECT CHANGE
 
-        subjectSelect.addEventListener(
+        if (subjectSelect.dataset.teacherGradeChangeBound !== "true") {
+            subjectSelect.dataset.teacherGradeChangeBound = "true";
+            subjectSelect.addEventListener(
             "change",
             function () {
 
@@ -10685,7 +10702,8 @@ async function loadTeacherGrades() {
                 loadTeacherSubjectGrades(subjectId);
 
             }
-        );
+            );
+        }
 
     } catch (error) {
 
@@ -10723,6 +10741,60 @@ async function loadTeacherSubjectGrades(subjectId) {
 
     try {
 
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) {
+            window.location.replace("login.html");
+            return;
+        }
+
+        const {
+            data: teacherProfile,
+            error: teacherProfileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, is_active, school_id")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            teacherProfileError ||
+            !teacherProfile ||
+            teacherProfile.role !== "teacher" ||
+            teacherProfile.is_active !== true ||
+            !teacherProfile.school_id
+        ) {
+            statusElement.textContent =
+                "An active teacher account could not be verified.";
+            gradesContainer.textContent =
+                "Your teacher access could not be verified.";
+            return;
+        }
+
+        const teacherSchoolId = teacherProfile.school_id;
+
+        const {
+            data: assignedSubject,
+            error: assignedSubjectError
+        } = await supabaseClient
+            .from("teacher_subjects")
+            .select("subject_id")
+            .eq("teacher_id", user.id)
+            .eq("subject_id", subjectId)
+            .eq("school_id", teacherSchoolId)
+            .maybeSingle();
+
+        if (assignedSubjectError || !assignedSubject) {
+            statusElement.textContent =
+                "This subject is no longer assigned to your teacher account.";
+            gradesContainer.textContent =
+                "You do not have access to this subject.";
+            return;
+        }
+
        // ==========================================
 // GET CURRENTLY ENROLLED STUDENTS
 // ==========================================
@@ -10730,10 +10802,14 @@ async function loadTeacherSubjectGrades(subjectId) {
 const {
     data: enrollments,
     error: enrollmentError
-} = await supabaseClient
-    .from("student_subjects")
-    .select("student_id")
-    .eq("subject_id", subjectId);
+} = await nexmeshFetchAllPages(() =>
+    supabaseClient
+        .from("student_subjects")
+        .select("student_id")
+        .eq("subject_id", subjectId)
+        .eq("school_id", teacherSchoolId)
+        .order("student_id", { ascending: true })
+);
 
 if (enrollmentError) {
     console.error(
@@ -10783,26 +10859,29 @@ if (enrolledStudentIds.length === 0) {
 const {
     data: grades,
     error: gradesError
-} = await supabaseClient
-    .from("grades")
-    .select(`
-        id,
-        student_id,
-        subject_id,
-        assessment,
-        score,
-        max_score,
-        comments,
-        academic_year,
-        term,
-        exam_type,
-        created_at
-    `)
-    .eq("subject_id", subjectId)
-    .in("student_id", enrolledStudentIds)
-    .order("created_at", {
-        ascending: false
-    });
+} = await nexmeshFetchInChunks(
+    enrolledStudentIds,
+    ids => supabaseClient
+        .from("grades")
+        .select(`
+            id,
+            student_id,
+            subject_id,
+            assessment,
+            score,
+            max_score,
+            comments,
+            academic_year,
+            term,
+            exam_type,
+            created_at
+        `)
+        .eq("school_id", teacherSchoolId)
+        .eq("subject_id", subjectId)
+        .in("student_id", ids)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+);
         
 if (gradesError) {
     console.error(
@@ -10866,14 +10945,20 @@ if (gradesError) {
             data: students,
             error: studentsError
         } = await supabaseClient
-            .from("students")
-            .select(`
-                id,
-                full_name,
-                admission_number,
-                class_name
-            `)
-            .in("id", studentIds);
+            await nexmeshFetchInChunks(
+            studentIds,
+            ids => supabaseClient
+                .from("students")
+                .select(`
+                    id,
+                    full_name,
+                    admission_number,
+                    class_name
+                `)
+                .in("id", ids)
+                .eq("school_id", teacherSchoolId)
+                .order("id", { ascending: true })
+        );
 
 
         if (studentsError) {
@@ -11128,7 +11213,7 @@ Object.entries(assessmentGroups).forEach(
         </span>
 
         <h2>
-            ${sectionName}
+            ${nexmeshEscapeHTML(sectionName)}
         </h2>
 
     </div>
@@ -11179,7 +11264,7 @@ Object.entries(assessmentGroups).forEach(
                 <div class="teacher-grades-empty">
 
                     <p>
-                        No ${sectionName.toLowerCase()} grades recorded.
+                        No ${nexmeshEscapeHTML(sectionName.toLowerCase())} grades recorded.
                     </p>
 
                 </div>
