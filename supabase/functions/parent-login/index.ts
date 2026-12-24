@@ -30,7 +30,10 @@ function response(
         status,
         headers: {
             ...headers,
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store, private",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff"
         }
     });
 }
@@ -78,14 +81,37 @@ Deno.serve(async request => {
     });
 
     try {
+        const contentLength = Number(request.headers.get("content-length") || 0);
+
+        if (Number.isFinite(contentLength) && contentLength > 8192) {
+            return response(
+                { error: "The login request is too large." },
+                413,
+                headers
+            );
+        }
+
         const body = await request.json();
+
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return response(
+                { error: "Invalid login details." },
+                400,
+                headers
+            );
+        }
 
         const identifier = String(body.identifier || "").trim();
         const password = String(body.password || "");
 
-        if (!identifier || !password) {
+        if (
+            !identifier ||
+            !password ||
+            identifier.length > 254 ||
+            password.length > 256
+        ) {
             return response(
-                { error: "Enter your username or phone number and password." },
+                { error: "Invalid login details." },
                 400,
                 headers
             );
@@ -147,7 +173,11 @@ Deno.serve(async request => {
             error: userError
         } = await adminClient.auth.admin.getUserById(profile.id);
 
-        if (userError || !authUser.user?.email) {
+        if (
+            userError ||
+            authUser.user?.id !== profile.id ||
+            !authUser.user?.email
+        ) {
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -167,7 +197,8 @@ Deno.serve(async request => {
         if (
             loginError ||
             !loginData.session ||
-            !loginData.user
+            !loginData.user ||
+            loginData.user.id !== profile.id
         ) {
             return response(
                 { error: "Invalid login details." },
