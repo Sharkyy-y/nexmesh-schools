@@ -25690,14 +25690,23 @@ async function initialiseTeacherMessages() {
         error: profileError
     } = await supabaseClient
         .from("profiles")
-        .select("role")
+        .select("role, is_active, school_id")
         .eq("id", user.id)
-        .single();
+        .maybeSingle();
 
-    if (profileError || !profile || profile.role !== "teacher") {
-        window.location.href = "login.html";
+    if (
+        profileError ||
+        !profile ||
+        profile.role !== "teacher" ||
+        profile.is_active !== true ||
+        !profile.school_id
+    ) {
+        window.location.replace("login.html");
         return;
     }
+
+    const schoolTimeContext =
+        await nexmeshGetSchoolTimeContext(profile.school_id);
 
     // LOGOUT
 
@@ -25907,8 +25916,10 @@ async function initialiseTeacherMessages() {
 
             const date =
                 message.created_at
-                    ? new Date(message.created_at)
-                        .toLocaleString("en-KE")
+                    ? new Date(message.created_at).toLocaleString(
+                        schoolTimeContext.locale || "en-KE",
+                        { timeZone: schoolTimeContext.timeZone }
+                    )
                     : "Date unavailable";
 
             const heading =
@@ -26075,51 +26086,78 @@ async function initialiseTeacherMessages() {
                 const newStatus =
                     statusSelect.value;
 
-                if (!response) {
+                const allowedStatuses = new Set([
+                    "pending",
+                    "responded",
+                    "approved",
+                    "declined",
+                    "completed"
+                ]);
 
+                if (!response) {
                     saveStatus.textContent =
                         "Please enter a response first.";
+                    return;
+                }
 
+                if (response.length > 5000) {
+                    saveStatus.textContent =
+                        "Responses must be 5,000 characters or fewer.";
+                    return;
+                }
+
+                if (!allowedStatuses.has(newStatus)) {
+                    saveStatus.textContent =
+                        "Choose a valid message status.";
                     return;
                 }
 
                 saveButton.disabled = true;
                 saveButton.textContent = "Saving...";
 
-                const {
-                    error: updateError
-                } = await supabaseClient
-                    .from("parent_teacher_messages")
-                    .update({
-                        teacher_response: response,
-                        status: newStatus,
-                        response_at: new Date().toISOString(),
-                        updated_at: new Date().toISOString()
-                    })
-                    .eq("id", message.id)
-                    .eq("teacher_id", user.id);
+                try {
+                    const {
+                        data: updatedMessage,
+                        error: updateError
+                    } = await supabaseClient
+                        .from("parent_teacher_messages")
+                        .update({
+                            teacher_response: response,
+                            status: newStatus,
+                            response_at: new Date().toISOString(),
+                            updated_at: new Date().toISOString()
+                        })
+                        .eq("id", message.id)
+                        .eq("teacher_id", user.id)
+                        .eq("school_id", profile.school_id)
+                        .select("id")
+                        .maybeSingle();
 
-                if (updateError) {
+                    if (updateError) throw updateError;
 
+                    if (!updatedMessage?.id) {
+                        throw new Error(
+                            "This message could not be updated or your access has changed."
+                        );
+                    }
+
+                    saveStatus.textContent =
+                        "Response saved successfully.";
+
+                    await loadTeacherMessages();
+
+                } catch (error) {
                     console.error(
                         "Saving teacher response error:",
-                        updateError
+                        error
                     );
 
                     saveStatus.textContent =
-                        "Unable to save response: " +
-                        updateError.message;
-
+                        error.message || "Unable to save response. Please try again.";
+                } finally {
                     saveButton.disabled = false;
                     saveButton.textContent = "Save Response";
-
-                    return;
                 }
-
-                saveStatus.textContent =
-                    "Response saved successfully.";
-
-                await loadTeacherMessages();
             });
 
             card.appendChild(responseLabel);
@@ -26207,6 +26245,26 @@ async function loadTeacherParentMessageCount() {
         } = await supabaseClient.auth.getUser();
 
         if (userError || !user) return;
+
+        const {
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, is_active, school_id")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.role !== "teacher" ||
+            profile.is_active !== true ||
+            !profile.school_id
+        ) {
+            countElement.textContent = "—";
+            return;
+        }
 
         const {
             count,
@@ -26366,21 +26424,22 @@ async function initialiseTeacherNotificationCentre() {
         const {
             data,
             error
-        } = await supabaseClient
-            .from("parent_teacher_messages")
-            .select(`
-                id,
-                student_id,
-                message,
-                request_type,
-                created_at,
-                teacher_read_at
-            `)
-            .eq("teacher_id", user.id)
-            .is("teacher_read_at", null)
-            .order("created_at", {
-                ascending: false
-            });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("parent_teacher_messages")
+                .select(`
+                    id,
+                    student_id,
+                    message,
+                    request_type,
+                    created_at,
+                    teacher_read_at
+                `)
+                .eq("teacher_id", user.id)
+                .is("teacher_read_at", null)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
         if (error) {
 
@@ -26427,10 +26486,14 @@ async function initialiseTeacherNotificationCentre() {
         const {
             data: students,
             error: studentError
-        } = await supabaseClient
-            .from("students")
-            .select("id, full_name")
-            .in("id", studentIds);
+        } = await nexmeshFetchInChunks(
+            studentIds,
+            ids => supabaseClient
+                .from("students")
+                .select("id, full_name")
+                .in("id", ids)
+                .order("id", { ascending: true })
+        );
 
         if (!studentError) {
 
@@ -26478,29 +26541,37 @@ async function initialiseTeacherNotificationCentre() {
 
                 notification.disabled = true;
 
-                const {
-                    error: updateError
-                } = await supabaseClient
-                    .from("parent_teacher_messages")
-                    .update({
-                        teacher_read_at: new Date().toISOString()
-                    })
-                    .eq("id", item.id)
-                    .eq("teacher_id", user.id);
+                try {
+                    const {
+                        data: markedRead,
+                        error: updateError
+                    } = await supabaseClient
+                        .from("parent_teacher_messages")
+                        .update({
+                            teacher_read_at: new Date().toISOString()
+                        })
+                        .eq("id", item.id)
+                        .eq("teacher_id", user.id)
+                        .select("id")
+                        .maybeSingle();
 
-                if (updateError) {
+                    if (updateError) throw updateError;
 
+                    if (!markedRead?.id) {
+                        throw new Error("This notification could not be updated.");
+                    }
+
+                    window.location.href = "teacher-messages.html";
+
+                } catch (error) {
                     console.error(
                         "Mark notification as read error:",
-                        updateError
+                        error
                     );
-
                     notification.disabled = false;
-
-                    return;
+                    notification.title =
+                        error.message || "Unable to mark notification as read.";
                 }
-
-                window.location.href = "teacher-messages.html";
             });
 
             notificationList.appendChild(notification);
