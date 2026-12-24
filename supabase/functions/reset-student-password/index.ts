@@ -161,7 +161,19 @@ Deno.serve(async (req) => {
 
         // VERIFY ADMIN ROLE AND SCHOOL
 
-        const {
+                const { data: claimsData, error: claimsError } =
+            await adminClient.auth.getClaims(token);
+
+        if (claimsError || claimsData?.claims?.sub !== user.id) {
+            return jsonResponse({ error: "Invalid authentication." }, 401, origin);
+        }
+
+        if (claimsData.claims.aal !== "aal2") {
+            return jsonResponse({ error: "Administrator MFA verification is required." }, 403, origin);
+        }
+
+        // Privileged admin actions require a verified second factor.
+const {
             data: adminProfile,
             error: profileError
         } = await adminClient
