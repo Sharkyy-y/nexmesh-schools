@@ -28,86 +28,44 @@ function respond(data: unknown, status: number, origin: string) {
     });
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-    return btoa(
-        Array.from(bytes)
-            .map(byte => String.fromCharCode(byte))
-            .join("")
-    );
-}
-
 function generatePassword(): string {
-    const characters =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lowercase = "abcdefghijkmnopqrstuvwxyz";
+    const digits = "23456789";
+    const symbols = "!@#$%^&*()-_=+?";
+    const allCharacters = uppercase + lowercase + digits + symbols;
 
-    const array = new Uint32Array(16);
-    crypto.getRandomValues(array);
-
-    let password = "";
-
-    for (const value of array) {
-        password += characters[value % characters.length];
+    function randomIndex(length: number): number {
+        const maxUint32 = 0x100000000;
+        const limit = Math.floor(maxUint32 / length) * length;
+        const random = new Uint32Array(1);
+        let value: number;
+        do {
+            crypto.getRandomValues(random);
+            value = random[0];
+        } while (value >= limit);
+        return value % length;
     }
 
-    return password + "!";
-}
-
-function toCryptoBuffer(bytes: Uint8Array): ArrayBuffer {
-    // Copy bytes into an ArrayBuffer-backed view for strict Web Crypto typings.
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    return buffer;
-}
-
-async function encryptPassword(
-    password: string,
-    teacherId: string
-) {
-    const secret = Deno.env.get("PASSWORD_VAULT_KEY");
-
-    if (!secret) {
-        throw new Error("Password vault key is missing.");
+    function randomCharacter(characters: string): string {
+        return characters[randomIndex(characters.length)];
     }
 
-    const keyBytes = Uint8Array.from(
-        atob(secret),
-        character => character.charCodeAt(0)
-    );
-
-    if (keyBytes.length !== 32) {
-        throw new Error("Invalid encryption key.");
+    const passwordCharacters = [
+        randomCharacter(uppercase),
+        randomCharacter(lowercase),
+        randomCharacter(digits),
+        randomCharacter(symbols)
+    ];
+    for (let i = 0; i < 16; i++) {
+        passwordCharacters.push(randomCharacter(allCharacters));
     }
-
-    const key = await crypto.subtle.importKey(
-        "raw",
-        toCryptoBuffer(keyBytes),
-        { name: "AES-GCM" },
-        false,
-        ["encrypt"]
-    );
-
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-
-    const additionalData = new TextEncoder().encode(
-        `teacher:${teacherId}`
-    );
-
-    const encrypted = await crypto.subtle.encrypt(
-        {
-            name: "AES-GCM",
-            iv: toCryptoBuffer(iv),
-            additionalData: toCryptoBuffer(additionalData)
-        },
-        key,
-        toCryptoBuffer(new TextEncoder().encode(password))
-    );
-
-    return {
-        encrypted_password: bytesToBase64(
-            new Uint8Array(encrypted)
-        ),
-        encryption_iv: bytesToBase64(iv)
-    };
+    for (let i = passwordCharacters.length - 1; i > 0; i--) {
+        const j = randomIndex(i + 1);
+        [passwordCharacters[i], passwordCharacters[j]] =
+            [passwordCharacters[j], passwordCharacters[i]];
+    }
+    return passwordCharacters.join("");
 }
 
 Deno.serve(async (req) => {
@@ -142,17 +100,6 @@ Deno.serve(async (req) => {
             {
                 success: false,
                 error: "Supabase server configuration is missing."
-            },
-            500,
-            origin
-        );
-    }
-
-    if (!Deno.env.get("PASSWORD_VAULT_KEY")) {
-        return respond(
-            {
-                success: false,
-                error: "Password vault configuration is missing."
             },
             500,
             origin
@@ -365,43 +312,8 @@ Deno.serve(async (req) => {
             );
         }
 
-        // ENCRYPT TEMPORARY PASSWORD
-
-        const encrypted = await encryptPassword(
-            temporaryPassword,
-            teacherId
-        );
-
+        // Passwords are issued once and are never saved in recoverable form.
         const createdAt = new Date().toISOString();
-
-        // SAVE PASSWORD VAULT
-
-        const {
-            error: vaultError
-        } = await supabaseAdmin
-            .from("admin_password_vault")
-            .upsert(
-                {
-                    account_id: teacherId,
-                    account_type: "teacher",
-                    school_id: schoolId,
-                    encrypted_password:
-                        encrypted.encrypted_password,
-                    encryption_iv: encrypted.encryption_iv,
-                    key_version: 1,
-                    updated_at: createdAt
-                },
-                {
-                    onConflict: "account_id,account_type"
-                }
-            );
-
-        if (vaultError) {
-            throw new Error(
-                "Password vault creation failed: " +
-                vaultError.message
-            );
-        }
 
         // SAVE SECURITY METADATA
 
@@ -451,12 +363,6 @@ Deno.serve(async (req) => {
             const cleanupTasks = [
                 supabaseAdmin
                     .from("admin_account_security")
-                    .delete()
-                    .eq("account_id", teacherId)
-                    .eq("account_type", "teacher"),
-
-                supabaseAdmin
-                    .from("admin_password_vault")
                     .delete()
                     .eq("account_id", teacherId)
                     .eq("account_type", "teacher"),
