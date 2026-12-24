@@ -5880,6 +5880,14 @@ window.openEditTeacherModal = async function (teacherId) {
             "Edit Teacher";
     }
 
+    const teacherSubmitButton = teacherModal.querySelector(
+        'button[type="submit"]'
+    );
+
+    if (teacherSubmitButton) {
+        teacherSubmitButton.textContent = "Update Teacher";
+    }
+
     const description =
         teacherModal.querySelector(
             ".student-modal-header p"
@@ -6306,6 +6314,14 @@ document.addEventListener(
                         teacherId.value = "";
                     }
 
+                    const teacherSubmitButton = teacherForm?.querySelector(
+                        'button[type="submit"]'
+                    );
+
+                    if (teacherSubmitButton) {
+                        teacherSubmitButton.textContent = "Create Teacher";
+                    }
+
                     const modalTitle =
                         document.getElementById(
                             "teacherModalTitle"
@@ -6507,11 +6523,136 @@ document.addEventListener(
                 }
 
 
-                message.textContent =
-                    "Creating teacher account...";
+                const teacherId =
+                    document.getElementById("teacherId").value.trim();
 
+                const isEditingTeacher = Boolean(teacherId);
+                const submitButton = teacherForm.querySelector(
+                    'button[type="submit"]'
+                );
+
+                const teacherPayload = {
+                    full_name: fullName,
+                    email: email,
+                    phone: phone || null,
+                    gender: gender || null,
+                    date_of_birth: dateOfBirth || null,
+                    address: address || null
+                };
+
+                message.textContent = isEditingTeacher
+                    ? "Updating teacher details..."
+                    : "Creating teacher account...";
+
+                if (submitButton) {
+                    submitButton.disabled = true;
+                    submitButton.textContent = isEditingTeacher
+                        ? "Updating..."
+                        : "Creating...";
+                }
 
                 try {
+                    const { data, error } =
+                        await supabaseClient.functions.invoke(
+                            isEditingTeacher
+                                ? "update-teacher"
+                                : "create-teacher",
+                            {
+                                body: isEditingTeacher
+                                    ? {
+                                        teacherId,
+                                        ...teacherPayload
+                                    }
+                                    : teacherPayload
+                            }
+                        );
+
+                    if (error) {
+                        console.error(
+                            isEditingTeacher
+                                ? "UPDATE TEACHER ERROR:"
+                                : "CREATE TEACHER ERROR:",
+                            error
+                        );
+
+                        throw new Error(
+                            data?.error ||
+                            error.message ||
+                            (
+                                isEditingTeacher
+                                    ? "Unable to update teacher."
+                                    : "Unable to create teacher."
+                            )
+                        );
+                    }
+
+                    if (!data?.success) {
+                        throw new Error(
+                            data?.error ||
+                            data?.message ||
+                            (
+                                isEditingTeacher
+                                    ? "Unable to update teacher."
+                                    : "Unable to create teacher."
+                            )
+                        );
+                    }
+
+                    if (isEditingTeacher) {
+                        message.textContent =
+                            "Teacher details updated successfully.";
+
+                    } else {
+                        if (!data.temporaryPassword) {
+                            throw new Error(
+                                "Teacher was created, but the temporary password was not returned. Contact the administrator before trying to create the account again."
+                            );
+                        }
+
+                        alert(
+                            "Teacher created successfully!\n\n" +
+                            "Teacher: " + fullName +
+                            "\n\n" +
+                            "Email: " + email +
+                            "\n\n" +
+                            "Temporary Password: " +
+                            data.temporaryPassword +
+                            "\n\n" +
+                            "This password is shown once only. It is not stored for later retrieval. Share it securely and ask the teacher to change it after signing in."
+                        );
+                    }
+
+                    teacherForm.reset();
+
+                    const teacherIdField =
+                        document.getElementById("teacherId");
+
+                    if (teacherIdField) {
+                        teacherIdField.value = "";
+                    }
+
+                    if (teacherModal) {
+                        teacherModal.classList.remove("active");
+                    }
+
+                    await loadAdminTeachers();
+
+                } catch (error) {
+                    console.error(
+                        "SAVE TEACHER ERROR:",
+                        error
+                    );
+
+                    message.textContent =
+                        error.message ||
+                        "An unexpected error occurred.";
+
+                } finally {
+                    if (submitButton) {
+                        submitButton.disabled = false;
+                        submitButton.textContent = "Save Teacher";
+                    }
+                }
 
                     const {
     data,
@@ -6632,18 +6773,7 @@ alert(
                     }
 
 
-                } catch (error) {
 
-                    console.error(
-                        "SAVE TEACHER ERROR:",
-                        error
-                    );
-
-                    message.textContent =
-                        error.message ||
-                        "An unexpected error occurred.";
-
-                }
 
             }
         );
