@@ -38,6 +38,14 @@ function response(
     });
 }
 
+
+async function hashLoginIdentifier(identifier: string): Promise<string> {
+    const normalized = identifier.trim().toLowerCase();
+    const bytes = new TextEncoder().encode(normalized);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+}
+
 Deno.serve(async request => {
     const origin = request.headers.get("origin");
     const headers = cors(origin);
@@ -117,6 +125,21 @@ Deno.serve(async request => {
             );
         }
 
+        const identifierHash = await hashLoginIdentifier(identifier);
+        const { data: allowedToAttempt, error: limitCheckError } =
+            await adminClient.rpc("parent_login_rate_limit_check", {
+                p_identifier_hash: identifierHash
+            });
+
+        if (limitCheckError) {
+            console.error("Parent login rate-limit check failed:", limitCheckError.message);
+            return response({ error: "Sign-in is temporarily unavailable. Please try again shortly." }, 503, headers);
+        }
+
+        if (allowedToAttempt !== true) {
+            return response({ error: "Too many sign-in attempts. Please wait 15 minutes before trying again." }, 429, headers);
+        }
+
         let query = adminClient
             .from("profiles")
             .select("id, role, email, username, phone, is_active, school_id")
@@ -148,6 +171,7 @@ Deno.serve(async request => {
             !profiles ||
             profiles.length !== 1
         ) {
+            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -159,6 +183,7 @@ Deno.serve(async request => {
 
         // Reject deactivated or unassigned parent accounts before authentication.
         if (profile.is_active !== true || !profile.school_id) {
+            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -178,6 +203,7 @@ Deno.serve(async request => {
             authUser.user?.id !== profile.id ||
             !authUser.user?.email
         ) {
+            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -200,12 +226,15 @@ Deno.serve(async request => {
             !loginData.user ||
             loginData.user.id !== profile.id
         ) {
+            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
                 headers
             );
         }
+
+        await adminClient.rpc("parent_login_rate_limit_clear", { p_identifier_hash: identifierHash });
 
         return response(
             {
