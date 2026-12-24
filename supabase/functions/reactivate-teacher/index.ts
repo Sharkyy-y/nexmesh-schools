@@ -83,14 +83,15 @@ Deno.serve(async (req) => {
         const adminId = authData.user.id;
 
         // Verify active administrator and school.
-                const { data: claimsData, error: claimsError } =
+                        const { data: claimsData, error: claimsError } =
             await supabase.auth.getClaims(token);
+        const claims = claimsData?.claims;
 
-        if (claimsError || claimsData?.claims?.sub !== user.id) {
+        if (claimsError || !claims || claims.sub !== authData.user.id) {
             return response({ success: false, message: "Invalid session." }, 401, corsHeaders);
         }
 
-        if (claimsData.claims.aal !== "aal2") {
+        if (claims.aal !== "aal2") {
             return response({ success: false, message: "Administrator MFA verification is required." }, 403, corsHeaders);
         }
 
