@@ -25881,6 +25881,7 @@ async function initialiseTeacherMessages() {
                 .from("parent_teacher_messages")
                 .select("*")
                 .eq("teacher_id", user.id)
+                .eq("school_id", profile.school_id)
                 .order("created_at", { ascending: false })
                 .order("id", { ascending: true })
         );
@@ -25921,6 +25922,7 @@ async function initialiseTeacherMessages() {
                     .from("students")
                     .select("id, full_name, admission_number, class_name")
                     .in("id", ids)
+                    .eq("school_id", profile.school_id)
                     .order("id", { ascending: true })
             );
 
@@ -25960,6 +25962,7 @@ async function initialiseTeacherMessages() {
                     .from("subjects")
                     .select("id, name, code")
                     .in("id", ids)
+                    .eq("school_id", profile.school_id)
                     .order("id", { ascending: true })
             );
 
@@ -26413,6 +26416,7 @@ async function loadTeacherParentMessageCount() {
                 head: true
             })
             .eq("teacher_id", user.id)
+            .eq("school_id", profile.school_id)
             .eq("status", "pending");
 
         if (error) throw error;
@@ -26464,6 +26468,25 @@ async function startTeacherMessageNotifications() {
     } = await supabaseClient.auth.getUser();
 
     if (error || !user) return;
+
+    const {
+        data: profile,
+        error: profileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        profileError ||
+        !profile ||
+        profile.role !== "teacher" ||
+        profile.is_active !== true ||
+        !profile.school_id
+    ) {
+        return;
+    }
 
     // REMOVE AN EXISTING CHANNEL
 
@@ -26552,6 +26575,28 @@ async function initialiseTeacherNotificationCentre() {
 
     if (error || !user) return;
 
+    const {
+        data: profile,
+        error: profileError
+    } = await supabaseClient
+        .from("profiles")
+        .select("role, is_active, school_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (
+        profileError ||
+        !profile ||
+        profile.role !== "teacher" ||
+        profile.is_active !== true ||
+        !profile.school_id
+    ) {
+        return;
+    }
+
+    const schoolTimeContext =
+        await nexmeshGetSchoolTimeContext(profile.school_id);
+
     let notificationChannel = null;
 
     // LOAD UNREAD NOTIFICATIONS
@@ -26573,6 +26618,7 @@ async function initialiseTeacherNotificationCentre() {
                     teacher_read_at
                 `)
                 .eq("teacher_id", user.id)
+                .eq("school_id", profile.school_id)
                 .is("teacher_read_at", null)
                 .order("created_at", { ascending: false })
                 .order("id", { ascending: true })
@@ -26629,6 +26675,7 @@ async function initialiseTeacherNotificationCentre() {
                 .from("students")
                 .select("id, full_name")
                 .in("id", ids)
+                .eq("school_id", profile.school_id)
                 .order("id", { ascending: true })
         );
 
@@ -26667,7 +26714,10 @@ async function initialiseTeacherNotificationCentre() {
             const date = document.createElement("small");
 
             date.textContent = item.created_at
-                ? new Date(item.created_at).toLocaleString("en-KE")
+                ? new Date(item.created_at).toLocaleString(
+                    schoolTimeContext.locale || "en-KE",
+                    { timeZone: schoolTimeContext.timeZone }
+                )
                 : "";
 
             notification.appendChild(title);
@@ -26689,6 +26739,7 @@ async function initialiseTeacherNotificationCentre() {
                         })
                         .eq("id", item.id)
                         .eq("teacher_id", user.id)
+                        .eq("school_id", profile.school_id)
                         .select("id")
                         .maybeSingle();
 
