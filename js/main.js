@@ -232,6 +232,89 @@ async function nexmeshGetCurrentAdminSchoolTimeContext() {
     return nexmeshGetSchoolTimeContext(profile.school_id);
 }
 
+async function nexmeshFetchAllPages(queryFactory, pageSize = 500) {
+    if (typeof queryFactory !== "function" ||
+        !Number.isInteger(pageSize) ||
+        pageSize < 1 ||
+        pageSize > 1000) {
+        return {
+            data: null,
+            error: new Error("Invalid paginated query configuration.")
+        };
+    }
+
+    const rows = [];
+
+    for (let offset = 0; ; offset += pageSize) {
+        let result;
+
+        try {
+            result = await queryFactory()
+                .range(offset, offset + pageSize - 1);
+        } catch (error) {
+            return { data: null, error };
+        }
+
+        if (result.error) {
+            return { data: null, error: result.error };
+        }
+
+        const page = Array.isArray(result.data)
+            ? result.data
+            : [];
+
+        rows.push(...page);
+
+        if (page.length < pageSize) {
+            break;
+        }
+    }
+
+    return {
+        data: rows,
+        error: null
+    };
+}
+
+async function nexmeshFetchInChunks(
+    values,
+    queryFactory,
+    chunkSize = 200,
+    pageSize = 500
+) {
+    if (!Array.isArray(values) ||
+        typeof queryFactory !== "function" ||
+        !Number.isInteger(chunkSize) ||
+        chunkSize < 1) {
+        return {
+            data: null,
+            error: new Error("Invalid batched query configuration.")
+        };
+    }
+
+    const rows = [];
+
+    for (let offset = 0; offset < values.length; offset += chunkSize) {
+        const chunk = values.slice(offset, offset + chunkSize);
+
+        const result = await nexmeshFetchAllPages(
+            () => queryFactory(chunk),
+            pageSize
+        );
+
+        if (result.error) {
+            return result;
+        }
+
+        rows.push(...result.data);
+    }
+
+    return {
+        data: rows,
+        error: null
+    };
+}
+
 function nexmeshStudentPhotoStoragePath(value) {
     const rawValue = String(value ?? "").trim();
     if (!rawValue) return "";
@@ -5401,10 +5484,13 @@ async function loadAdminStudents() {
         "<p>Loading students...</p>";
 
     const { data: students, error } =
-        await supabaseClient
-            .from("students")
-            .select("*")
-            .order("full_name", { ascending: true });
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select("*")
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
     if (error) {
         console.error("ADMIN STUDENTS ERROR:", error);
@@ -5425,11 +5511,14 @@ async function loadAdminStudents() {
         const {
             data: studentProfiles,
             error: studentProfilesError
-        } = await supabaseClient
-            .from("profiles")
-            .select("id, role, is_active")
-            .in("id", linkedStudentUserIds)
-            .eq("role", "student");
+        } = await nexmeshFetchInChunks(
+            linkedStudentUserIds,
+            ids => supabaseClient
+                .from("profiles")
+                .select("id, role, is_active")
+                .in("id", ids)
+                .eq("role", "student")
+        );
 
         if (studentProfilesError) {
             console.error(
@@ -5700,21 +5789,24 @@ async function loadAdminTeachers() {
         const {
             data: teachers,
             error
-        } = await supabaseClient
-            .from("teachers")
-            .select(`
-                id,
-                full_name,
-                email,
-                phone,
-                gender,
-                date_of_birth,
-                address,
-                is_active
-            `)
-            .order("full_name", {
-                ascending: true
-            });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teachers")
+                .select(`
+                    id,
+                    full_name,
+                    email,
+                    phone,
+                    gender,
+                    date_of_birth,
+                    address,
+                    is_active
+                `)
+                .order("full_name", {
+                    ascending: true
+                })
+                .order("id", { ascending: true })
+        );
 
         if (error) throw error;
 
@@ -5727,11 +5819,14 @@ async function loadAdminTeachers() {
             const {
                 data: teacherProfiles,
                 error: teacherProfilesError
-            } = await supabaseClient
-                .from("profiles")
-                .select("id, role, is_active")
-                .in("id", teacherIds)
-                .eq("role", "teacher");
+            } = await nexmeshFetchInChunks(
+                teacherIds,
+                ids => supabaseClient
+                    .from("profiles")
+                    .select("id, role, is_active")
+                    .in("id", ids)
+                    .eq("role", "teacher")
+            );
 
             if (teacherProfilesError) {
                 throw teacherProfilesError;
@@ -7731,19 +7826,20 @@ async function loadAdminAnnouncements() {
     const {
         data: announcements,
         error
-    } = await supabaseClient
-        .from("announcements")
-        .select(`
-            id,
-            title,
-            message,
-            target_role,
-            target_class,
-            created_at
-        `)
-        .order("created_at", {
-            ascending: false
-        });
+    } = await nexmeshFetchAllPages(() =>
+        supabaseClient
+            .from("announcements")
+            .select(`
+                id,
+                title,
+                message,
+                target_role,
+                target_class,
+                created_at
+            `)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+    );
 
     console.log(
         "ADMIN ANNOUNCEMENTS:",
@@ -8010,12 +8106,15 @@ async function loadAdminAnnouncementClasses() {
         const {
             data: studentClasses,
             error
-        } = await supabaseClient
-            .from("students")
-            .select("class_name")
-            .eq("is_active", true)
-            .not("class_name", "is", null)
-            .order("class_name", { ascending: true });
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select("class_name")
+                .eq("is_active", true)
+                .not("class_name", "is", null)
+                .order("class_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
         if (error) throw error;
 
@@ -8207,8 +8306,8 @@ async function loadAdminAttendance() {
     const {
         data: students,
         error: studentsError
-    } =
-        await supabaseClient
+    } = await nexmeshFetchAllPages(() =>
+        supabaseClient
             .from("students")
             .select(`
                 id,
@@ -8218,12 +8317,9 @@ async function loadAdminAttendance() {
                 is_active
             `)
             .eq("is_active", true)
-            .order(
-                "full_name",
-                {
-                    ascending: true
-                }
-            );
+            .order("full_name", { ascending: true })
+            .order("id", { ascending: true })
+    );
 
 
     if (studentsError) {
@@ -8259,8 +8355,8 @@ async function loadAdminAttendance() {
     const {
         data: attendance,
         error: attendanceError
-    } =
-        await supabaseClient
+    } = await nexmeshFetchAllPages(() =>
+        supabaseClient
             .from("attendance")
             .select(`
                 id,
@@ -8268,12 +8364,9 @@ async function loadAdminAttendance() {
                 date,
                 status
             `)
-            .order(
-                "date",
-                {
-                    ascending: false
-                }
-            );
+            .order("date", { ascending: false })
+            .order("id", { ascending: true })
+    );
 
 
     if (attendanceError) {
@@ -8950,10 +9043,14 @@ async function loadAdminGrades() {
         <div class="grades-empty-state">Loading students...</div>
     `;
 
-    const { data: students, error: studentsError } = await supabaseClient
-        .from("students")
-        .select("id, full_name, admission_number, class_name")
-        .order("full_name", { ascending: true });
+    const { data: students, error: studentsError } =
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select("id, full_name, admission_number, class_name")
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
     if (studentsError) {
         console.error("ADMIN GRADES STUDENTS ERROR:", studentsError);
@@ -8972,9 +9069,13 @@ async function loadAdminGrades() {
     // LOAD ALL GRADES FOR OVERVIEW
     // ------------------------------------------
 
-    const { data: allGrades, error: allGradesError } = await supabaseClient
-        .from("grades")
-        .select("id, student_id, score, max_score");
+    const { data: allGrades, error: allGradesError } =
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("grades")
+                .select("id, student_id, score, max_score")
+                .order("id", { ascending: true })
+        );
 
     if (allGradesError) {
         console.error("ADMIN ALL GRADES ERROR:", allGradesError);
@@ -9141,19 +9242,23 @@ async function loadAdminStudentGrades(student) {
         <div class="grades-empty-state">Loading academic results...</div>
     `;
 
-    const { data: grades, error } = await supabaseClient
-        .from("grades")
-        .select(`
-            id,
-            subject_id,
-            assessment,
-            score,
-            max_score,
-            comments,
-            created_at
-        `)
-        .eq("student_id", student.id)
-        .order("created_at", { ascending: false });
+    const { data: grades, error } =
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("grades")
+                .select(`
+                    id,
+                    subject_id,
+                    assessment,
+                    score,
+                    max_score,
+                    comments,
+                    created_at
+                `)
+                .eq("student_id", student.id)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
     if (error) {
         console.error("ADMIN STUDENT GRADES ERROR:", error);
@@ -9466,10 +9571,13 @@ async function loadAdminConduct() {
     console.log("Loading admin conduct records...");
 
     const { data: students, error: studentsError } =
-        await supabaseClient
-            .from("students")
-            .select("id, full_name, admission_number, class_name")
-            .order("full_name", { ascending: true });
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("students")
+                .select("id, full_name, admission_number, class_name")
+                .order("full_name", { ascending: true })
+                .order("id", { ascending: true })
+        );
 
     if (studentsError) {
         console.error("ADMIN CONDUCT STUDENTS ERROR:", studentsError);
@@ -9478,10 +9586,13 @@ async function loadAdminConduct() {
     }
 
     const { data: conductRecords, error: conductError } =
-        await supabaseClient
-            .from("conduct_records")
-            .select("id, student_id, type, title, description, points, created_at")
-            .order("created_at", { ascending: false });
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("conduct_records")
+                .select("id, student_id, type, title, description, points, created_at")
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
     if (conductError) {
         console.error("ADMIN CONDUCT ERROR:", conductError);
@@ -17671,19 +17782,6 @@ async function saveTeacherSubjectAssignments() {
 // ADMIN TIMETABLE MANAGEMENT
 // ==========================================
 
-const SCHOOL_CLASSES = [
-    "Year 7",
-    "Year 8",
-    "Year 9",
-    "Year 10A",
-    "Year 10B",
-    "Year 11A",
-    "Year 11B",
-    "Year 12",
-    "Year 13A",
-    "Year 13B"
-];
-
 const SCHOOL_DAYS = [
     "Monday",
     "Tuesday",
@@ -20601,17 +20699,21 @@ async function loadFeeManagementStudents() {
     try {
 
         // LOAD STUDENTS
-        const { data: students, error } = await supabaseClient
-            .from("students")
-            .select(`
-                id,
-                full_name,
-                admission_number,
-                class_name,
-                email,
-                profile_photo_url
-            `)
-            .order("full_name", { ascending: true });
+        const { data: students, error } =
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("students")
+                    .select(`
+                        id,
+                        full_name,
+                        admission_number,
+                        class_name,
+                        email,
+                        profile_photo_url
+                    `)
+                    .order("full_name", { ascending: true })
+                    .order("id", { ascending: true })
+            );
 
         if (error) throw error;
 
@@ -20619,9 +20721,12 @@ async function loadFeeManagementStudents() {
 
         // LOAD ALL FEE STATEMENTS
         const { data: statements, error: statementError } =
-            await supabaseClient
-                .from("fee_statements")
-                .select("id, student_id, previous_balance");
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("fee_statements")
+                    .select("id, student_id, previous_balance")
+                    .order("id", { ascending: true })
+            );
 
         if (statementError) throw statementError;
 
@@ -20638,20 +20743,28 @@ async function loadFeeManagementStudents() {
         if (statementIds.length > 0) {
 
             const { data: itemData, error: itemError } =
-                await supabaseClient
-                    .from("fee_statement_items")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_statement_items")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (itemError) throw itemError;
 
             items = itemData || [];
 
             const { data: paymentData, error: paymentError } =
-                await supabaseClient
-                    .from("fee_payments")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_payments")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (paymentError) throw paymentError;
 
@@ -21791,17 +21904,23 @@ async function loadClassFeeReport() {
 
         // LOAD STUDENTS
         const { data: students, error: studentsError } =
-            await supabaseClient
-                .from("students")
-                .select("id, class_name");
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("students")
+                    .select("id, class_name")
+                    .order("id", { ascending: true })
+            );
 
         if (studentsError) throw studentsError;
 
         // LOAD FEE STATEMENTS
         const { data: statements, error: statementsError } =
-            await supabaseClient
-                .from("fee_statements")
-                .select("id, student_id, previous_balance");
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("fee_statements")
+                    .select("id, student_id, previous_balance")
+                    .order("id", { ascending: true })
+            );
 
         if (statementsError) throw statementsError;
 
@@ -21817,20 +21936,28 @@ async function loadClassFeeReport() {
         if (statementIds.length > 0) {
 
             const { data: itemData, error: itemError } =
-                await supabaseClient
-                    .from("fee_statement_items")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_statement_items")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (itemError) throw itemError;
 
             items = itemData || [];
 
             const { data: paymentData, error: paymentError } =
-                await supabaseClient
-                    .from("fee_payments")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_payments")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (paymentError) throw paymentError;
 
@@ -21922,18 +22049,13 @@ async function loadClassFeeReport() {
             });
 
        // ALL SCHOOL CLASSES
-const schoolClasses = [
-    "Year 7",
-    "Year 8",
-    "Year 9",
-    "Year 10A",
-    "Year 10B",
-    "Year 11A",
-    "Year 11B",
-    "Year 12",
-    "Year 13A",
-    "Year 13B"
-];
+const schoolClasses = Array.from(new Set(
+    (students || [])
+        .map(student => String(student.class_name || "").trim() || "Unassigned")
+)).sort((a, b) => a.localeCompare(b, undefined, {
+    numeric: true,
+    sensitivity: "base"
+}));
 
 // ENSURE EVERY CLASS APPEARS
 schoolClasses.forEach(className => {
@@ -22046,18 +22168,7 @@ document.getElementById("refreshClassFeeReport")
 // TERMLY FINANCIAL SUMMARIES
 // ==========================================
 
-const schoolReportClasses = [
-    "Year 7",
-    "Year 8",
-    "Year 9",
-    "Year 10A",
-    "Year 10B",
-    "Year 11A",
-    "Year 11B",
-    "Year 12",
-    "Year 13A",
-    "Year 13B"
-];
+let schoolReportClasses = [];
 
 const termReportYearSelect = document.getElementById(
     "termReportAcademicYear"
@@ -22070,9 +22181,12 @@ async function loadTermReportAcademicYears() {
 
     try {
 
-        const { data, error } = await supabaseClient
-            .from("fee_statements")
-            .select("academic_year");
+        const { data, error } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("fee_statements")
+                .select("id, academic_year")
+                .order("id", { ascending: true })
+        );
 
         if (error) throw error;
 
@@ -22149,11 +22263,14 @@ async function generateTermFinancialReport() {
 
         // LOAD SELECTED TERM STATEMENTS
         const { data: statements, error: statementError } =
-            await supabaseClient
-                .from("fee_statements")
-                .select("id, student_id, previous_balance")
-                .eq("academic_year", year)
-                .eq("term", term);
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("fee_statements")
+                    .select("id, student_id, previous_balance")
+                    .eq("academic_year", year)
+                    .eq("term", term)
+                    .order("id", { ascending: true })
+            );
 
         if (statementError) throw statementError;
 
@@ -22177,10 +22294,14 @@ async function generateTermFinancialReport() {
 
             // LOAD STUDENTS
             const { data: studentData, error: studentError } =
-                await supabaseClient
-                    .from("students")
-                    .select("id, class_name")
-                    .in("id", studentIds);
+                await nexmeshFetchInChunks(
+                    studentIds,
+                    ids => supabaseClient
+                        .from("students")
+                        .select("id, class_name")
+                        .in("id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (studentError) throw studentError;
 
@@ -22188,10 +22309,14 @@ async function generateTermFinancialReport() {
 
             // LOAD FEE CHARGES
             const { data: itemData, error: itemError } =
-                await supabaseClient
-                    .from("fee_statement_items")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_statement_items")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (itemError) throw itemError;
 
@@ -22199,16 +22324,41 @@ async function generateTermFinancialReport() {
 
             // LOAD PAYMENTS
             const { data: paymentData, error: paymentError } =
-                await supabaseClient
-                    .from("fee_payments")
-                    .select("statement_id, amount")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_payments")
+                        .select("statement_id, amount")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (paymentError) throw paymentError;
 
             payments = paymentData || [];
 
         }
+
+        // Load the school's actual class list so reports are not tied
+        // to one school's former Year 7–13 structure.
+        const { data: allSchoolStudents, error: classListError } =
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("students")
+                    .select("id, class_name")
+                    .order("class_name", { ascending: true })
+                    .order("id", { ascending: true })
+            );
+
+        if (classListError) throw classListError;
+
+        schoolReportClasses = Array.from(new Set(
+            (allSchoolStudents || [])
+                .map(student => String(student.class_name || "").trim() || "Unassigned")
+        )).sort((a, b) => a.localeCompare(b, undefined, {
+            numeric: true,
+            sensitivity: "base"
+        }));
 
         // INITIALISE ALL SCHOOL CLASSES
         const classReports = {};
@@ -22246,7 +22396,8 @@ async function generateTermFinancialReport() {
 
             if (!student) return;
 
-            const className = student.class_name;
+            const className =
+                String(student.class_name || "").trim() || "Unassigned";
 
             if (!classReports[className]) return;
 
