@@ -22526,7 +22526,7 @@ async function generateTermFinancialReport() {
                 (paymentTotalsByStatement.get(payment.statement_id) || 0) +
                     Number(payment.amount || 0)
             );
-        });        const studentTotals = {};
+        });
 
         statementList.forEach(statement => {
 
