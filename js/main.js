@@ -16012,7 +16012,10 @@ async function loadAdminCredentials() {
             (linkedProfiles || []).forEach(profile => {
                 credentialProfileStatuses.set(
                     profile.id,
-                    profile.is_active === true
+                    {
+                        role: profile.role,
+                        isActive: profile.is_active === true
+                    }
                 );
             });
         }
@@ -16079,7 +16082,8 @@ async function loadAdminCredentials() {
                 active: Boolean(
                     student.user_id &&
                     student.is_active === true &&
-                    credentialProfileStatuses.get(student.user_id) === true
+                    credentialProfileStatuses.get(student.user_id)?.role === "student" &&
+                    credentialProfileStatuses.get(student.user_id)?.isActive === true
                 ),
 
                 extra: `
@@ -16101,7 +16105,8 @@ async function loadAdminCredentials() {
                 hasLogin: true,
                 active: Boolean(
                     teacher.is_active === true &&
-                    credentialProfileStatuses.get(teacher.id) === true
+                    credentialProfileStatuses.get(teacher.id)?.role === "teacher" &&
+                    credentialProfileStatuses.get(teacher.id)?.isActive === true
                 ),
 
                 extra: `
@@ -22425,6 +22430,9 @@ async function generateTermFinancialReport() {
 
     try {
 
+        const schoolTimeContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+
         // LOAD SELECTED TERM STATEMENTS
         const { data: statements, error: statementError } =
             await nexmeshFetchAllPages(() =>
@@ -22667,7 +22675,15 @@ async function generateTermFinancialReport() {
             "termReportGeneratedDate"
         ).textContent =
             "Generated on " +
-            new Date().toLocaleDateString("en-KE");
+            new Date().toLocaleDateString(
+                schoolTimeContext.locale || "en-KE",
+                {
+                    timeZone: schoolTimeContext.timeZone,
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric"
+                }
+            );
 
         // UPDATE SUMMARY CARDS
         document.getElementById(
