@@ -14,6 +14,108 @@ const supabaseClient =
         SUPABASE_KEY
     );
 
+// ==========================================
+// ADMIN PORTAL ACCESS GATE
+// ==========================================
+
+// All admin pages use this shared gate before their UI is revealed.
+// Database RLS and server-side checks remain the authoritative security layer.
+
+async function nexmeshVerifyAdminPageAccess() {
+    try {
+        const {
+            data: { user },
+            error: userError
+        } = await supabaseClient.auth.getUser();
+
+        if (userError || !user) {
+            window.location.replace("login.html");
+            return false;
+        }
+
+        const {
+            data: profile,
+            error: profileError
+        } = await supabaseClient
+            .from("profiles")
+            .select("role, is_active")
+            .eq("id", user.id)
+            .maybeSingle();
+
+        if (
+            profileError ||
+            !profile ||
+            profile.is_active !== true
+        ) {
+            await supabaseClient.auth.signOut();
+            window.location.replace("login.html");
+            return false;
+        }
+
+        if (profile.role !== "admin") {
+            const dashboards = {
+                teacher: "teacher-dashboard.html",
+                student: "student-dashboard.html",
+                parent: "parent-dashboard.html"
+            };
+
+            window.location.replace(
+                dashboards[profile.role] || "login.html"
+            );
+
+            return false;
+        }
+
+        const {
+            data: assurance,
+            error: assuranceError
+        } = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
+
+        if (
+            assuranceError ||
+            assurance?.currentLevel !== "aal2"
+        ) {
+            await supabaseClient.auth.signOut();
+            window.location.replace("login.html");
+            return false;
+        }
+
+        return true;
+
+    } catch (error) {
+        console.error("ADMIN PORTAL ACCESS CHECK ERROR:", error);
+
+        try {
+            await supabaseClient.auth.signOut();
+        } catch (signOutError) {
+            console.error("ADMIN PORTAL SIGN-OUT ERROR:", signOutError);
+        }
+
+        window.location.replace("login.html");
+        return false;
+    }
+}
+
+const nexmeshCurrentPageName =
+    window.location.pathname.split("/").pop().toLowerCase();
+
+if (
+    nexmeshCurrentPageName.startsWith("admin-") &&
+    nexmeshCurrentPageName.endsWith(".html")
+) {
+    document.documentElement.style.visibility = "hidden";
+
+    window.nexmeshAdminAccessPromise =
+        nexmeshVerifyAdminPageAccess().then(authorized => {
+            if (authorized) {
+                document.documentElement.style.visibility = "";
+            }
+
+            return authorized;
+        });
+}
+
+
 function nexmeshEscapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;",
@@ -7265,78 +7367,11 @@ async function loadAdminAnnouncementsCount() {
 // ==========================================
 
 async function protectNexmeshAdminDashboard() {
-    try {
-        const {
-            data: { user },
-            error: userError
-        } = await supabaseClient.auth.getUser();
-
-        if (userError || !user) {
-            window.location.replace("login.html");
-            return false;
-        }
-
-        const {
-            data: profile,
-            error: profileError
-        } = await supabaseClient
-            .from("profiles")
-            .select("role, is_active")
-            .eq("id", user.id)
-            .maybeSingle();
-
-        if (
-            profileError ||
-            !profile ||
-            profile.is_active !== true
-        ) {
-            await supabaseClient.auth.signOut();
-            window.location.replace("login.html");
-            return false;
-        }
-
-        if (profile.role !== "admin") {
-            const dashboards = {
-                teacher: "teacher-dashboard.html",
-                student: "student-dashboard.html",
-                parent: "parent-dashboard.html"
-            };
-
-            window.location.replace(
-                dashboards[profile.role] || "login.html"
-            );
-
-            return false;
-        }
-
-        const {
-            data: assurance,
-            error: assuranceError
-        } = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
-
-        if (
-            assuranceError ||
-            assurance?.currentLevel !== "aal2"
-        ) {
-            await supabaseClient.auth.signOut();
-            window.location.replace("login.html");
-            return false;
-        }
-
-        return true;
-
-    } catch (error) {
-        console.error("ADMIN DASHBOARD ACCESS CHECK ERROR:", error);
-
-        try {
-            await supabaseClient.auth.signOut();
-        } catch (signOutError) {
-            console.error("ADMIN DASHBOARD SIGN-OUT ERROR:", signOutError);
-        }
-
-        window.location.replace("login.html");
-        return false;
+    if (window.nexmeshAdminAccessPromise) {
+        return window.nexmeshAdminAccessPromise;
     }
+
+    return nexmeshVerifyAdminPageAccess();
 }
 
 
