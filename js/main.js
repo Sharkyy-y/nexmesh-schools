@@ -7872,72 +7872,55 @@ async function loadAdminAnnouncements() {
 // ======================================
 
 async function editAnnouncement(id) {
+    const newTitle = window.prompt("Enter the new announcement title:");
 
-    const newTitle =
-        prompt(
-            "Enter the new announcement title:"
+    if (newTitle === null) return;
+
+    const newMessage = window.prompt("Enter the new announcement message:");
+
+    if (newMessage === null) return;
+
+    const title = newTitle.trim();
+    const message = newMessage.trim();
+
+    if (!title || title.length > 150 || !message || message.length > 10000) {
+        window.alert(
+            "Enter a title (1–150 characters) and a message (1–10,000 characters)."
         );
-
-    if (newTitle === null) {
         return;
     }
 
-
-    const newMessage =
-        prompt(
-            "Enter the new announcement message:"
-        );
-
-    if (newMessage === null) {
-        return;
-    }
-
-
-    const title =
-        newTitle.trim();
-
-    const message =
-        newMessage.trim();
-
-
-    if (!title || !message) {
-
-        alert(
-            "Title and message cannot be empty."
-        );
-
-        return;
-    }
-
-
-    const {
-        error
-    } = await supabaseClient
-        .from("announcements")
-        .update({
-            title: title,
-            message: message
-        })
-        .eq("id", id);
-
-
-    if (error) {
-
-        console.error(
-            "EDIT ANNOUNCEMENT ERROR:",
+    try {
+        const {
+            data: updatedAnnouncement,
             error
-        );
+        } = await supabaseClient
+            .from("announcements")
+            .update({
+                title,
+                message
+            })
+            .eq("id", id)
+            .select("id")
+            .maybeSingle();
 
-        alert(
-            "Unable to update announcement."
-        );
+        if (error) throw error;
 
-        return;
+        if (!updatedAnnouncement) {
+            throw new Error(
+                "This announcement could not be found or you no longer have permission to edit it."
+            );
+        }
+
+        await loadAdminAnnouncements();
+
+    } catch (error) {
+        console.error("EDIT ANNOUNCEMENT ERROR:", error);
+
+        window.alert(
+            error.message || "Unable to update announcement."
+        );
     }
-
-
-    await loadAdminAnnouncements();
-
 }
 
 
@@ -7946,182 +7929,214 @@ async function editAnnouncement(id) {
 // ======================================
 
 async function deleteAnnouncement(id) {
+    const confirmed = window.confirm(
+        "Are you sure you want to delete this announcement?"
+    );
 
-    const confirmed =
-        confirm(
-            "Are you sure you want to delete this announcement?"
-        );
+    if (!confirmed) return;
 
-
-    if (!confirmed) {
-        return;
-    }
-
-
-    const {
-        error
-    } = await supabaseClient
-        .from("announcements")
-        .delete()
-        .eq("id", id);
-
-
-    if (error) {
-
-        console.error(
-            "DELETE ANNOUNCEMENT ERROR:",
+    try {
+        const {
+            data: deletedAnnouncement,
             error
-        );
+        } = await supabaseClient
+            .from("announcements")
+            .delete()
+            .eq("id", id)
+            .select("id")
+            .maybeSingle();
 
-        alert(
-            "Unable to delete announcement."
-        );
+        if (error) throw error;
 
-        return;
+        if (!deletedAnnouncement) {
+            throw new Error(
+                "This announcement could not be found or you no longer have permission to delete it."
+            );
+        }
+
+        await loadAdminAnnouncements();
+
+    } catch (error) {
+        console.error("DELETE ANNOUNCEMENT ERROR:", error);
+
+        window.alert(
+            error.message || "Unable to delete announcement."
+        );
     }
-
-
-    await loadAdminAnnouncements();
-
 }
     
 // ======================================
 // PUBLISH ANNOUNCEMENT
 // ======================================
 
+async function loadAdminAnnouncementClasses() {
+    const classSelect = document.getElementById("announcementClass");
+
+    if (!classSelect) return;
+
+    try {
+        const {
+            data: studentClasses,
+            error
+        } = await supabaseClient
+            .from("students")
+            .select("class_name")
+            .not("class_name", "is", null)
+            .order("class_name", { ascending: true });
+
+        if (error) throw error;
+
+        const currentValue = classSelect.value || "all";
+        const classNames = Array.from(
+            new Set(
+                (studentClasses || [])
+                    .map(student => String(student.class_name || "").trim())
+                    .filter(Boolean)
+            )
+        );
+
+        classSelect.replaceChildren();
+
+        const allOption = document.createElement("option");
+        allOption.value = "all";
+        allOption.textContent = "All Classes";
+        classSelect.appendChild(allOption);
+
+        classNames.forEach(className => {
+            const option = document.createElement("option");
+            option.value = className;
+            option.textContent = className;
+            classSelect.appendChild(option);
+        });
+
+        if (classNames.includes(currentValue)) {
+            classSelect.value = currentValue;
+        } else {
+            classSelect.value = "all";
+        }
+
+    } catch (error) {
+        console.error("LOAD ANNOUNCEMENT CLASSES ERROR:", error);
+
+        classSelect.replaceChildren();
+
+        const allOption = document.createElement("option");
+        allOption.value = "all";
+        allOption.textContent = "All Classes";
+        classSelect.appendChild(allOption);
+    }
+}
+
 if (announcementForm) {
+    const publishButton = announcementForm.querySelector(
+        'button[type="submit"]'
+    );
 
-    announcementForm.addEventListener(
-        "submit",
-        async function (event) {
+    announcementForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
 
-            event.preventDefault();
+        const title = document
+            .getElementById("announcementTitle")
+            .value
+            .trim();
 
-            console.log(
-                "ANNOUNCEMENT FORM SUBMITTED"
+        const message = document
+            .getElementById("announcementMessage")
+            .value
+            .trim();
+
+        const targetRole = document
+            .getElementById("announcementRole")
+            .value;
+
+        const targetClassSelect = document.getElementById("announcementClass");
+        const targetClass = targetClassSelect?.value || "all";
+        const formMessage = document.getElementById("announcementFormMessage");
+
+        const allowedRoles = ["all", "student", "teacher", "parent", "admin"];
+        const allowedClass = targetClassSelect &&
+            Array.from(targetClassSelect.options).some(
+                option => option.value === targetClass
             );
 
-
-            const title =
-                document
-                    .getElementById("announcementTitle")
-                    .value
-                    .trim();
-
-
-            const message =
-                document
-                    .getElementById("announcementMessage")
-                    .value
-                    .trim();
-
-
-            const targetRole =
-                document
-                    .getElementById("announcementRole")
-                    .value;
-
-
-            const targetClass =
-                document
-                    .getElementById("announcementClass")
-                    .value;
-
-
-            const formMessage =
-                document.getElementById(
-                    "announcementFormMessage"
-                );
-
-
-            console.log(
-                "ANNOUNCEMENT DATA:",
-                {
-                    title,
-                    message,
-                    targetRole,
-                    targetClass
-                }
-            );
-
-
-            if (!title || !message) {
-
-                formMessage.textContent =
-                    "Please enter a title and message.";
-
-                return;
-            }
-
-
+        if (!title || title.length > 150) {
             formMessage.textContent =
-                "Publishing announcement...";
+                "Enter a title between 1 and 150 characters.";
+            return;
+        }
 
+        if (!message || message.length > 10000) {
+            formMessage.textContent =
+                "Enter a message between 1 and 10,000 characters.";
+            return;
+        }
 
+        if (!allowedRoles.includes(targetRole) || !allowedClass) {
+            formMessage.textContent =
+                "Choose a valid audience and class.";
+            return;
+        }
+
+        if (publishButton) {
+            publishButton.disabled = true;
+            publishButton.textContent = "Publishing...";
+        }
+
+        formMessage.textContent = "Publishing announcement...";
+        formMessage.style.color = "#64748b";
+
+        try {
             const {
-                data,
+                data: createdAnnouncement,
                 error
             } = await supabaseClient
                 .from("announcements")
                 .insert({
-                    title: title,
-                    message: message,
+                    title,
+                    message,
                     target_role: targetRole,
                     target_class: targetClass
                 })
-                .select();
+                .select("id")
+                .single();
 
+            if (error) throw error;
 
-            console.log(
-                "PUBLISHED ANNOUNCEMENT:",
-                data
-            );
-
-
-            console.log(
-                "PUBLISH ERROR:",
-                error
-            );
-
-
-            if (error) {
-
-                console.error(
-                    "Publish announcement error:",
-                    error
+            if (!createdAnnouncement?.id) {
+                throw new Error(
+                    "The announcement was not confirmed by the server."
                 );
-
-                formMessage.textContent =
-                    "Unable to publish announcement.";
-
-                return;
             }
-
-
-            formMessage.textContent =
-                "Announcement published successfully!";
-
 
             announcementForm.reset();
 
+            formMessage.textContent =
+                "Announcement published successfully!";
+            formMessage.style.color = "#15803d";
 
-            // Refresh published announcements
             await loadAdminAnnouncements();
 
+            window.setTimeout(() => {
+                if (formMessage) {
+                    formMessage.textContent = "";
+                }
+            }, 4000);
 
-            setTimeout(
-                function () {
+        } catch (error) {
+            console.error("PUBLISH ANNOUNCEMENT ERROR:", error);
 
-                    formMessage.textContent =
-                        "";
+            formMessage.textContent =
+                error.message ||
+                "Unable to publish announcement. Check your connection and try again.";
+            formMessage.style.color = "#dc2626";
 
-                },
-                3000
-            );
-
+        } finally {
+            if (publishButton) {
+                publishButton.disabled = false;
+                publishButton.textContent = "📢 Publish Announcement";
+            }
         }
-    );
-
+    });
 }
 
 // ======================================
@@ -8129,9 +8144,8 @@ if (announcementForm) {
 // ======================================
 
 if (adminAnnouncementsContainer) {
-
+    loadAdminAnnouncementClasses();
     loadAdminAnnouncements();
-
 }
 
 // ==========================================
