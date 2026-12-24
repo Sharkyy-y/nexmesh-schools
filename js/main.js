@@ -7981,6 +7981,7 @@ async function loadAdminAnnouncementClasses() {
         } = await supabaseClient
             .from("students")
             .select("class_name")
+            .eq("is_active", true)
             .not("class_name", "is", null)
             .order("class_name", { ascending: true });
 
