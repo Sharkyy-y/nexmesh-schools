@@ -8154,14 +8154,6 @@ if (adminAnnouncementsContainer) {
 
 async function loadAdminAttendance() {
 
-    console.log("ADMIN ATTENDANCE ELEMENTS:", {
-    studentCount: document.getElementById("adminAttendanceStudentCount"),
-    average: document.getElementById("adminAverageAttendance"),
-    present: document.getElementById("adminPresentToday"),
-    absent: document.getElementById("adminAbsentToday"),
-    container: document.getElementById("adminAttendanceContainer")
-});
-
     const container =
         document.getElementById(
             "adminAttendanceContainer"
@@ -8189,8 +8181,10 @@ async function loadAdminAttendance() {
                 id,
                 full_name,
                 admission_number,
-                class_name
+                class_name,
+                is_active
             `)
+            .eq("is_active", true)
             .order(
                 "full_name",
                 {
@@ -8263,25 +8257,23 @@ async function loadAdminAttendance() {
     }
 
 
-    console.log(
-        "ADMIN ATTENDANCE STUDENTS:",
-        students
-    );
-
-    console.log(
-        "ADMIN ATTENDANCE RECORDS:",
-        attendance
-    );
-
-
     // ======================================
     // TODAY
     // ======================================
 
+    const todayParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Nairobi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(new Date());
+
+    const todayValues = Object.fromEntries(
+        todayParts.map(part => [part.type, part.value])
+    );
+
     const today =
-        new Date()
-            .toISOString()
-            .split("T")[0];
+        `${todayValues.year}-${todayValues.month}-${todayValues.day}`;
 
 
     // ======================================
@@ -17740,32 +17732,83 @@ async function loadAdminTimetableOptions() {
         await supabaseClient
             .from("teachers")
             .select("id, full_name")
+            .eq("is_active", true)
             .order("full_name");
 
     if (teacherError) {
         console.error("Teacher loading error:", teacherError);
-        teacherSelect.innerHTML =
-            '<option value="">Could not load teachers</option>';
+        if (teacherSelect) {
+            teacherSelect.innerHTML =
+                '<option value="">Could not load teachers</option>';
+        }
+        if (teacherFilter) {
+            teacherFilter.innerHTML =
+                '<option value="">Could not load teachers</option>';
+        }
         return;
     }
 
-    adminTimetableTeachers = teachers || [];
+    const teacherRecords = teachers || [];
+    const teacherIds = teacherRecords.map(teacher => teacher.id);
+    let activeTeacherIds = new Set();
 
-    teacherSelect.innerHTML =
-        '<option value="">Select teacher</option>' +
-        adminTimetableTeachers.map(teacher => `
-            <option value="${timetableEscape(teacher.id)}">
-                ${timetableEscape(teacher.full_name)}
-            </option>
-        `).join("");
+    if (teacherIds.length) {
+        const {
+            data: teacherProfiles,
+            error: teacherProfilesError
+        } = await supabaseClient
+            .from("profiles")
+            .select("id, is_active")
+            .in("id", teacherIds)
+            .eq("role", "teacher");
 
-    teacherFilter.innerHTML =
-        '<option value="">All Teachers</option>' +
-        adminTimetableTeachers.map(teacher => `
-            <option value="${timetableEscape(teacher.id)}">
-                ${timetableEscape(teacher.full_name)}
-            </option>
-        `).join("");
+        if (teacherProfilesError) {
+            console.error(
+                "Teacher profile status loading error:",
+                teacherProfilesError
+            );
+
+            if (teacherSelect) {
+                teacherSelect.innerHTML =
+                    '<option value="">Could not verify teacher accounts</option>';
+            }
+            if (teacherFilter) {
+                teacherFilter.innerHTML =
+                    '<option value="">Could not verify teacher accounts</option>';
+            }
+            return;
+        }
+
+        activeTeacherIds = new Set(
+            (teacherProfiles || [])
+                .filter(profile => profile.is_active === true)
+                .map(profile => profile.id)
+        );
+    }
+
+    adminTimetableTeachers = teacherRecords.filter(
+        teacher => activeTeacherIds.has(teacher.id)
+    );
+
+    if (teacherSelect) {
+        teacherSelect.innerHTML =
+            '<option value="">Select teacher</option>' +
+            adminTimetableTeachers.map(teacher => `
+                <option value="${timetableEscape(teacher.id)}">
+                    ${timetableEscape(teacher.full_name)}
+                </option>
+            `).join("");
+    }
+
+    if (teacherFilter) {
+        teacherFilter.innerHTML =
+            '<option value="">All Teachers</option>' +
+            adminTimetableTeachers.map(teacher => `
+                <option value="${timetableEscape(teacher.id)}">
+                    ${timetableEscape(teacher.full_name)}
+                </option>
+            `).join("");
+    }
 
 
     const { data: subjects, error: subjectError } =
