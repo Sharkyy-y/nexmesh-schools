@@ -345,7 +345,27 @@ const {
         // UPDATE AUTH EMAIL
         // ==========================================
 
-        const oldAuthEmail = user.email;
+        const {
+            data: { user: teacherAuthUser },
+            error: teacherAuthLookupError
+        } = await supabaseAdmin.auth.admin.getUserById(teacherId);
+
+        if (teacherAuthLookupError || !teacherAuthUser) {
+            console.error(
+                "TEACHER AUTH LOOKUP ERROR:",
+                teacherAuthLookupError?.message
+            );
+
+            return jsonResponse(
+                { error: "Could not verify the teacher's authentication account." },
+                500,
+                corsHeaders
+            );
+        }
+
+        // Preserve the teacher's previous Auth email, not the administrator's.
+        const oldAuthEmail =
+            teacherAuthUser.email || teacherProfile.email;
 
         const {
             error: authUpdateError
