@@ -222,6 +222,35 @@ async function nexmeshGetSchoolTimeContext(schoolId) {
     };
 }
 
+let nexmeshAdminFeeSchoolContext = null;
+
+function nexmeshFormatAdminFeeCurrency(amount) {
+    const value = Number(amount ?? 0);
+    const safeAmount = Number.isFinite(value) ? value : 0;
+    const currencyCode = String(
+        nexmeshAdminFeeSchoolContext?.currencyCode || "KES"
+    ).toUpperCase();
+    const locale =
+        nexmeshAdminFeeSchoolContext?.locale || "en-KE";
+
+    try {
+        return new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency: currencyCode,
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }).format(safeAmount);
+    } catch (error) {
+        console.warn("School currency formatting unavailable:", error);
+        return new Intl.NumberFormat("en-KE", {
+            style: "currency",
+            currency: "KES",
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }).format(safeAmount);
+    }
+}
+
 async function nexmeshGetCurrentAdminSchoolTimeContext() {
     const {
         data: { user },
@@ -20833,6 +20862,9 @@ async function loadFeeManagementStudents() {
 
     try {
 
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+
         // LOAD STUDENTS
         const { data: students, error } =
             await nexmeshFetchAllPages(() =>
@@ -21014,11 +21046,7 @@ const totalOutstanding = feeManagementStudents.reduce(
 
 const pendingBalanceCount = partialCount + unpaidCount;
 
-const formatSnapshotMoney = amount =>
-    "KSh " + Number(amount || 0).toLocaleString("en-KE", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-    });
+const formatSnapshotMoney = nexmeshFormatAdminFeeCurrency;
 
 const snapshotCollected = document.getElementById(
     "feeSnapshotCollected"
@@ -21064,10 +21092,7 @@ if (snapshotPending) {
             unpaidCount;
 
         document.getElementById("feeOverviewCollected").textContent =
-            "KSh " + totalCollected.toLocaleString("en-KE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            });
+            nexmeshFormatAdminFeeCurrency(totalCollected);
 
         if (countElement) {
             countElement.textContent = feeManagementStudents.length;
@@ -21330,6 +21355,9 @@ async function loadFeeAuditLogs() {
     `;
 
     try {
+
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
 
         // LOAD AUDIT RECORDS
         const { data: logs, error: logsError } =
@@ -21608,10 +21636,7 @@ function renderFeeAuditLogs() {
                 ["amount", "previous_balance"].includes(key)
                 && !isNaN(Number(value))
             ) {
-                return "KSh " + Number(value).toLocaleString("en-KE", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                });
+                return nexmeshFormatAdminFeeCurrency(value);
             }
 
             if (
@@ -21808,6 +21833,9 @@ async function exportFeePaymentsCSV() {
 
     try {
 
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+
         // LOAD ALL PAYMENT RECORDS IN PAGES
         let payments = [];
         let page = 0;
@@ -21828,6 +21856,7 @@ async function exportFeePaymentsCSV() {
                     recorded_by
                 `)
                 .order("payment_date", { ascending: false })
+                .order("id", { ascending: true })
                 .range(page * pageSize, (page + 1) * pageSize - 1);
 
             if (startDate) {
@@ -21862,10 +21891,14 @@ async function exportFeePaymentsCSV() {
         ];
 
         const { data: statements, error: statementError } =
-            await supabaseClient
-                .from("fee_statements")
-                .select("id, student_id, academic_year, term")
-                .in("id", statementIds);
+            await nexmeshFetchInChunks(
+                statementIds,
+                ids => supabaseClient
+                    .from("fee_statements")
+                    .select("id, student_id, academic_year, term")
+                    .in("id", ids)
+                    .order("id", { ascending: true })
+            );
 
         if (statementError) throw statementError;
 
@@ -21882,10 +21915,14 @@ async function exportFeePaymentsCSV() {
         ];
 
         const { data: students, error: studentError } =
-            await supabaseClient
-                .from("students")
-                .select("id, full_name, admission_number, class_name")
-                .in("id", studentIds);
+            await nexmeshFetchInChunks(
+                studentIds,
+                ids => supabaseClient
+                    .from("students")
+                    .select("id, full_name, admission_number, class_name")
+                    .in("id", ids)
+                    .order("id", { ascending: true })
+            );
 
         if (studentError) throw studentError;
 
@@ -21909,10 +21946,14 @@ async function exportFeePaymentsCSV() {
 
         if (recorderIds.length > 0) {
 
-            const { data, error } = await supabaseClient
-                .from("profiles")
-                .select("id, full_name")
-                .in("id", recorderIds);
+            const { data, error } = await nexmeshFetchInChunks(
+                recorderIds,
+                ids => supabaseClient
+                    .from("profiles")
+                    .select("id, full_name")
+                    .in("id", ids)
+                    .order("id", { ascending: true })
+            );
 
             if (error) throw error;
 
@@ -21946,7 +21987,9 @@ async function exportFeePaymentsCSV() {
             "Academic Year",
             "Term",
             "Payment Date",
-            "Amount (KSh)",
+            "Amount (" +
+                String(nexmeshAdminFeeSchoolContext?.currencyCode || "KES") +
+                ")",
             "Payment Method",
             "Reference Number",
             "Notes",
@@ -21991,9 +22034,15 @@ async function exportFeePaymentsCSV() {
         const downloadLink = document.createElement("a");
 
         downloadLink.href = url;
+        const schoolFileName = String(
+            nexmeshAdminFeeSchoolContext?.schoolName || "School"
+        ).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60)
+            || "School";
+
         downloadLink.download =
-            "Three_Rivers_Payment_Records_" +
-            new Date().toISOString().split("T")[0] +
+            schoolFileName + "_Payment_Records_" +
+            (nexmeshAdminFeeSchoolContext?.today ||
+                new Date().toISOString().split("T")[0]) +
             ".csv";
 
         document.body.appendChild(downloadLink);
@@ -22051,6 +22100,9 @@ async function loadClassFeeReport() {
     `;
 
     try {
+
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
 
         // LOAD STUDENTS
         const { data: students, error: studentsError } =
@@ -22211,11 +22263,7 @@ async function loadClassFeeReport() {
         });
 
         // FORMAT CURRENCY
-        const formatMoney = amount =>
-            "KSh " + amount.toLocaleString("en-KE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            });
+        const formatMoney = nexmeshFormatAdminFeeCurrency;
 
        // ALL SCHOOL CLASSES
 const schoolClasses = Array.from(new Set(
@@ -22432,6 +22480,8 @@ async function generateTermFinancialReport() {
 
         const schoolTimeContext =
             await nexmeshGetCurrentAdminSchoolTimeContext();
+
+        nexmeshAdminFeeSchoolContext = schoolTimeContext;
 
         // LOAD SELECTED TERM STATEMENTS
         const { data: statements, error: statementError } =
@@ -22660,11 +22710,7 @@ async function generateTermFinancialReport() {
         );
 
         // FORMAT CURRENCY
-        const money = amount =>
-            "KSh " + Number(amount).toLocaleString("en-KE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            });
+        const money = nexmeshFormatAdminFeeCurrency;
 
         // UPDATE REPORT HEADING
         document.getElementById(
@@ -23004,6 +23050,9 @@ if (
     window.location.pathname.includes("admin-fees.html")
 ) {
     nexmeshRunAfterAdminAccess(async () => {
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+
         await Promise.all([
             loadFeeManagementStudents(),
             loadFeeAuditLogs(),
@@ -23043,6 +23092,8 @@ const openFeeStatementModal = async () => {
         alert("The school's academic date settings could not be verified. Please refresh and try again.");
         return;
     }
+
+    nexmeshAdminFeeSchoolContext = schoolTimeContext;
 
     document.getElementById("feeModalStudentName").textContent =
         window.selectedFeeStudent.full_name || "Selected Student";
@@ -23097,7 +23148,10 @@ function addFeeItemRow() {
 
     amount.type = "number";
     amount.className = "fee-item-amount";
-    amount.placeholder = "Amount (KSh)";
+    amount.placeholder =
+        "Amount (" +
+        String(nexmeshAdminFeeSchoolContext?.currencyCode || "KES") +
+        ")";
     amount.min = "0.01";
     amount.step = "0.01";
     amount.required = true;
@@ -23152,11 +23206,7 @@ function updateFeeChargesTotal() {
 
     const totalPayable = previousBalance + newCharges;
 
-    const formatCurrency = amount =>
-        "KSh " + amount.toLocaleString("en-KE", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+    const formatCurrency = nexmeshFormatAdminFeeCurrency;
 
     const previousElement = document.getElementById(
         "feePreviewPreviousBalance"
@@ -23302,12 +23352,10 @@ feeForm?.addEventListener("submit", async function (event) {
         window.alert(
             "Fee statement successfully created for " +
             (student.full_name || "the selected student") +
-            "!\n\nTotal new charges: KSh " +
-            feeItems.reduce((sum, item) => sum + item.amount, 0)
-                .toLocaleString("en-KE", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                })
+            "!\n\nTotal new charges: " +
+            nexmeshFormatAdminFeeCurrency(
+                feeItems.reduce((sum, item) => sum + item.amount, 0)
+            )
         );
 
         closeFeeStatementModal();
@@ -23691,11 +23739,18 @@ async function loadStudentFeeStatements(studentId) {
 
     try {
 
-        const { data: statements, error } = await supabaseClient
-            .from("fee_statements")
-            .select("*")
-            .eq("student_id", studentId)
-            .order("created_at", { ascending: false });
+        nexmeshAdminFeeSchoolContext =
+            await nexmeshGetCurrentAdminSchoolTimeContext();
+
+        const { data: statements, error } =
+            await nexmeshFetchAllPages(() =>
+                supabaseClient
+                    .from("fee_statements")
+                    .select("*")
+                    .eq("student_id", studentId)
+                    .order("created_at", { ascending: false })
+                    .order("id", { ascending: true })
+            );
 
         if (error) throw error;
 
@@ -23711,20 +23766,28 @@ async function loadStudentFeeStatements(studentId) {
         if (statementIds.length > 0) {
 
             const { data: itemData, error: itemError } =
-                await supabaseClient
-                    .from("fee_statement_items")
-                    .select("*")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_statement_items")
+                        .select("*")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (itemError) throw itemError;
 
             items = itemData || [];
 
             const { data: paymentData, error: paymentError } =
-                await supabaseClient
-                    .from("fee_payments")
-                    .select("*")
-                    .in("statement_id", statementIds);
+                await nexmeshFetchInChunks(
+                    statementIds,
+                    ids => supabaseClient
+                        .from("fee_payments")
+                        .select("*")
+                        .in("statement_id", ids)
+                        .order("id", { ascending: true })
+                );
 
             if (paymentError) throw paymentError;
 
@@ -23801,8 +23864,8 @@ async function loadStudentFeeStatements(studentId) {
                 const row = document.createElement("p");
 
                 row.textContent =
-                    item.description + ": KSh " +
-                    Number(item.amount).toLocaleString("en-KE");
+                    item.description + ": " +
+                    nexmeshFormatAdminFeeCurrency(item.amount);
 
                 card.appendChild(row);
 
@@ -23811,32 +23874,32 @@ async function loadStudentFeeStatements(studentId) {
             const previous = document.createElement("p");
 
             previous.textContent =
-                "Previous balance: KSh " +
-                previousBalance.toLocaleString("en-KE");
+                "Previous balance: " +
+                nexmeshFormatAdminFeeCurrency(previousBalance);
 
             card.appendChild(previous);
 
             const total = document.createElement("p");
 
             total.textContent =
-                "Total charges: KSh " +
-                statementTotal.toLocaleString("en-KE");
+                "Total charges: " +
+                nexmeshFormatAdminFeeCurrency(statementTotal);
 
             card.appendChild(total);
 
             const paid = document.createElement("p");
 
             paid.textContent =
-                "Total paid: KSh " +
-                paidTotal.toLocaleString("en-KE");
+                "Total paid: " +
+                nexmeshFormatAdminFeeCurrency(paidTotal);
 
             card.appendChild(paid);
 
             const balance = document.createElement("p");
 
             balance.textContent =
-                "Outstanding balance: KSh " +
-                outstanding.toLocaleString("en-KE");
+                "Outstanding balance: " +
+                nexmeshFormatAdminFeeCurrency(outstanding);
 
             card.appendChild(balance);
 
@@ -23913,7 +23976,7 @@ if (outstanding > 0) {
 
         const confirmed = confirm(
             `Send a fee reminder for ${nexmeshEscapeHTML(student.full_name)}?\n\n` +
-            `Outstanding balance: KSh ${outstanding.toLocaleString("en-KE")}`
+            `Outstanding balance: ${nexmeshFormatAdminFeeCurrency(outstanding)}`
         );
 
         if (!confirmed) return;
@@ -24011,13 +24074,13 @@ if (previousReminderIds.length > 0) {
         // UPDATE SUMMARY CARDS
 
         document.getElementById("feeTotalCharges").textContent =
-            "KSh " + totalCharges.toLocaleString("en-KE");
+            nexmeshFormatAdminFeeCurrency(totalCharges);
 
         document.getElementById("feeTotalPaid").textContent =
-            "KSh " + totalPaid.toLocaleString("en-KE");
+            nexmeshFormatAdminFeeCurrency(totalPaid);
 
         document.getElementById("feeOutstandingBalance").textContent =
-            "KSh " + (totalCharges - totalPaid).toLocaleString("en-KE");
+            nexmeshFormatAdminFeeCurrency(totalCharges - totalPaid);
 
 
     } catch (error) {
@@ -24055,6 +24118,8 @@ async function openFeePaymentModal(statementId) {
         alert("The school's payment date settings could not be verified. Please refresh and try again.");
         return;
     }
+
+    nexmeshAdminFeeSchoolContext = schoolTimeContext;
 
     const { data: statement, error } = await supabaseClient
         .from("fee_statements")
@@ -24182,11 +24247,8 @@ document.getElementById("feePaymentForm")
             }
 
             window.alert(
-                "Payment successfully recorded!\n\nOutstanding balance: KSh " +
-                Number(result.outstanding_balance || 0).toLocaleString("en-KE", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                })
+                "Payment successfully recorded!\n\nOutstanding balance: " +
+                nexmeshFormatAdminFeeCurrency(result.outstanding_balance)
             );
 
             const studentId = window.selectedFeeStudent?.id;
