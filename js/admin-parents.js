@@ -723,6 +723,8 @@ async function saveEditedParent(event) {
 // MANAGE A PARENT'S LINKED STUDENTS
 // ==========================================
 
+let adminParentLinkRequestToken = 0;
+
 let adminParentLinkState = {
     parentId: "",
     schoolId: "",
@@ -867,6 +869,8 @@ function renderParentStudentLinkOptions(students, currentLinks) {
 }
 
 async function openManageParentLinksModal(parentId, triggerButton) {
+    const requestToken = ++adminParentLinkRequestToken;
+
     const parent = adminParents.find(
         item => String(item.id) === String(parentId)
     );
@@ -916,6 +920,11 @@ async function openManageParentLinksModal(parentId, triggerButton) {
 
     try {
         const schoolId = await getAdminParentLinkSchoolId();
+
+        if (requestToken !== adminParentLinkRequestToken) {
+            return;
+        }
+
         adminParentLinkState.schoolId = schoolId;
 
         const [studentsResult, linksResult] = await Promise.all([
@@ -932,6 +941,10 @@ async function openManageParentLinksModal(parentId, triggerButton) {
                 .eq("parent_id", parentId)
                 .eq("school_id", schoolId)
         ]);
+
+        if (requestToken !== adminParentLinkRequestToken) {
+            return;
+        }
 
         if (studentsResult.error) {
             throw studentsResult.error;
@@ -970,6 +983,10 @@ async function openManageParentLinksModal(parentId, triggerButton) {
         }
 
     } catch (error) {
+        if (requestToken !== adminParentLinkRequestToken) {
+            return;
+        }
+
         console.error("LOAD PARENT STUDENT LINKS ERROR:", error);
 
         list.innerHTML = `
@@ -999,6 +1016,7 @@ function closeManageParentLinksModal() {
         return;
     }
 
+    adminParentLinkRequestToken += 1;
     modal.style.display = "none";
     modal.setAttribute("aria-hidden", "true");
     document.body.style.overflow =
