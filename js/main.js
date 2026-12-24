@@ -8421,6 +8421,17 @@ async function loadAdminAttendance() {
 
     container.innerHTML = "";
 
+    // Index records once instead of filtering the full attendance
+    // list separately for every student.
+    const attendanceByStudent = new Map();
+
+    attendance.forEach(record => {
+        if (!attendanceByStudent.has(record.student_id)) {
+            attendanceByStudent.set(record.student_id, []);
+        }
+        attendanceByStudent.get(record.student_id).push(record);
+    });
+
 
     // ======================================
     // CREATE STUDENT CARDS
@@ -8430,16 +8441,7 @@ async function loadAdminAttendance() {
         function (student) {
 
             const studentAttendance =
-                attendance.filter(
-                    function (record) {
-
-                        return (
-                            record.student_id ===
-                            student.id
-                        );
-
-                    }
-                );
+                attendanceByStudent.get(student.id) || [];
 
 
             // ----------------------------------
@@ -8845,24 +8847,18 @@ async function viewStudentAttendance(
     const {
         data: records,
         error: attendanceError
-    } =
-        await supabaseClient
+    } = await nexmeshFetchAllPages(() =>
+        supabaseClient
             .from("attendance")
             .select(`
                 id,
                 date,
                 status
             `)
-            .eq(
-                "student_id",
-                studentId
-            )
-            .order(
-                "date",
-                {
-                    ascending: false
-                }
-            );
+            .eq("student_id", studentId)
+            .order("date", { ascending: false })
+            .order("id", { ascending: true })
+    );
 
 
     if (attendanceError) {
@@ -9773,11 +9769,15 @@ async function loadAdminStudentConduct(student) {
 
     container.innerHTML = "<p>Loading conduct records...</p>";
 
-    const { data: records, error } = await supabaseClient
-        .from("conduct_records")
-        .select("id, student_id, type, title, description, points, created_at")
-        .eq("student_id", student.id)
-        .order("created_at", { ascending: false });
+    const { data: records, error } =
+        await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("conduct_records")
+                .select("id, student_id, type, title, description, points, created_at")
+                .eq("student_id", student.id)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: true })
+        );
 
     if (error) {
         console.error("ADMIN STUDENT CONDUCT ERROR:", error);
