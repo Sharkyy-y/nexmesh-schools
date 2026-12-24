@@ -5470,7 +5470,7 @@ async function loadAdminStudents() {
             `
             : `
                 <div class="student-admin-avatar">
-                    ${initials}
+                    ${nexmeshEscapeHTML(initials)}
                 </div>
             `;
 
