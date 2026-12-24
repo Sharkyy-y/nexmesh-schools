@@ -10081,407 +10081,310 @@ if (
 // ==========================================
 
 async function loadTeacherDashboard() {
-
-    console.log("Loading teacher dashboard...");
-
     const teacherNameElement =
         document.getElementById("teacherName");
-
     const teacherStudentCount =
         document.getElementById("teacherStudentCount");
-
     const teacherSubjectCount =
         document.getElementById("teacherSubjectCount");
-
     const teacherAssignmentCount =
         document.getElementById("teacherAssignmentCount");
-
     const teacherDutyCount =
         document.getElementById("teacherDutyCount");
-
     const teacherTodayTimetable =
         document.getElementById("teacherTodayTimetable");
-
     const teacherUpcomingAssignments =
         document.getElementById("teacherUpcomingAssignments");
 
-    if (!teacherNameElement) {
-        return;
-    }
+    if (!teacherNameElement) return;
+
+    const setText = (element, value) => {
+        if (element) element.textContent = String(value ?? "");
+    };
 
     try {
-
-        // ------------------------------------------
-        // GET CURRENT USER
-        // ------------------------------------------
-
         const {
             data: { user },
             error: userError
         } = await supabaseClient.auth.getUser();
 
         if (userError || !user) {
-
-            console.error(
-                "Teacher user error:",
-                userError
-            );
-
-            window.location.href = "login.html";
+            window.location.replace("login.html");
             return;
         }
-
-
-        // ------------------------------------------
-        // GET TEACHER PROFILE
-        // ------------------------------------------
 
         const {
             data: teacher,
             error: teacherError
         } = await supabaseClient
             .from("profiles")
-            .select("id, full_name, email, role")
+            .select("id, full_name, email, role, is_active, school_id")
             .eq("id", user.id)
-            .eq("role", "teacher")
-            .single();
+            .maybeSingle();
 
-
-        if (teacherError || !teacher) {
-
-            console.error(
-                "Teacher profile error:",
-                teacherError
-            );
-
-            teacherNameElement.textContent =
-                "Teacher";
-
+        if (
+            teacherError ||
+            !teacher ||
+            teacher.role !== "teacher" ||
+            teacher.is_active !== true ||
+            !teacher.school_id
+        ) {
+            setText(teacherNameElement, "Teacher");
+            setText(teacherStudentCount, "—");
+            setText(teacherSubjectCount, "—");
+            setText(teacherAssignmentCount, "—");
+            setText(teacherDutyCount, "—");
+            setText(teacherTodayTimetable, "Active teacher access could not be verified.");
+            setText(teacherUpcomingAssignments, "Unable to load assignments.");
             return;
         }
 
+        const schoolId = teacher.school_id;
+        const schoolTimeContext =
+            await nexmeshGetSchoolTimeContext(schoolId);
 
-        // ------------------------------------------
-        // TEACHER NAME
-        // ------------------------------------------
+        setText(teacherNameElement, teacher.full_name || "Teacher");
 
-        teacherNameElement.textContent =
-            teacher.full_name || "Teacher";
+        const weekday = new Date(
+            schoolTimeContext.today + "T12:00:00Z"
+        ).toLocaleDateString("en-US", {
+            weekday: "long",
+            timeZone: "UTC"
+        });
 
-
-        // ------------------------------------------
-        // GET TEACHER SUBJECTS
-        // ------------------------------------------
-
+        // Load all assigned subjects for this teacher and school.
         const {
             data: teacherSubjects,
             error: subjectsError
-        } = await supabaseClient
-            .from("teacher_subjects")
-            .select("subject_id")
-            .eq("teacher_id", teacher.id);
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("teacher_subjects")
+                .select("subject_id")
+                .eq("teacher_id", teacher.id)
+                .eq("school_id", schoolId)
+                .order("subject_id", { ascending: true })
+        );
 
+        if (subjectsError) throw subjectsError;
 
-        if (subjectsError) {
-            console.error("Teacher subjects error:", subjectsError);
-        }
-
-        const teacherSubjectIds = [...new Set(
-            (teacherSubjects || []).map(item => item.subject_id).filter(Boolean)
+        const subjectIds = [...new Set(
+            (teacherSubjects || [])
+                .map(item => item.subject_id)
+                .filter(Boolean)
         )];
+
+        setText(teacherSubjectCount, subjectIds.length);
 
         let subjectMap = new Map();
 
-        if (teacherSubjectIds.length) {
-            const { data: subjectDetails, error: subjectDetailsError } =
-                await supabaseClient
+        if (subjectIds.length) {
+            const {
+                data: subjectDetails,
+                error: subjectDetailsError
+            } = await nexmeshFetchInChunks(
+                subjectIds,
+                ids => supabaseClient
                     .from("subjects")
                     .select("id, name, code")
-                    .in("id", teacherSubjectIds);
+                    .in("id", ids)
+                    .eq("school_id", schoolId)
+                    .order("id", { ascending: true })
+            );
 
-            if (subjectDetailsError) {
-                console.warn("Teacher dashboard subject details unavailable:", subjectDetailsError);
-            } else {
-                subjectMap = new Map(
-                    (subjectDetails || []).map(subject => [subject.id, subject])
-                );
-            }
+            if (subjectDetailsError) throw subjectDetailsError;
+
+            subjectMap = new Map(
+                (subjectDetails || []).map(subject => [subject.id, subject])
+            );
         }
 
-        const subjects = (teacherSubjects || []).map(item => ({
-            ...item,
-            subjects: subjectMap.get(item.subject_id) || null
-        }));
-
-
-        teacherSubjectCount.textContent =
-            subjects.length;
-
-
-        // ------------------------------------------
-        // GET TEACHER TIMETABLE
-        // ------------------------------------------
-
+        // Load the complete teacher timetable.
         const {
             data: timetable,
             error: timetableError
-        } = await supabaseClient
-            .from("timetable")
-            .select(`
-                id,
-                class_name,
-                subject_id,
-                teacher_name,
-                room,
-                day_of_week,
-                start_time,
-                end_time
-            `)
-            .eq("teacher_id", teacher.id)
-            .order("start_time");
-
-
-        if (timetableError) {
-
-            console.error(
-                "Teacher timetable error:",
-                timetableError
-            );
-
-        }
-
-
-        const teacherTimetable =
-            timetable || [];
-
-
-        // ------------------------------------------
-        // TODAY'S TIMETABLE
-        // ------------------------------------------
-
-        const todayName =
-            new Date().toLocaleDateString(
-                "en-US",
-                {
-                    weekday: "long"
-                }
-            );
-
-
-        const todayLessons =
-            teacherTimetable.filter(
-                lesson =>
-                    lesson.day_of_week === todayName
-            );
-
-
-        if (todayLessons.length === 0) {
-
-            teacherTodayTimetable.textContent =
-                "No lessons scheduled for today.";
-
-        } else {
-
-            teacherTodayTimetable.innerHTML =
-                todayLessons
-                    .map(lesson => {
-
-                        const subject =
-                            subjects.find(
-                                item =>
-                                    item.subject_id ===
-                                    lesson.subject_id
-                            );
-
-                        const subjectName =
-                            subject?.subjects?.name ||
-                            "Subject";
-
-                        return `
-                            ${lesson.start_time} -
-                            ${lesson.end_time}
-                            ${nexmeshEscapeHTML(subjectName)}
-                            (${lesson.class_name})
-                            ${lesson.room ? "• " + lesson.room : ""}
-                        `;
-
-                    })
-                    .join("<br>");
-
-        }
-
-
-        // ------------------------------------------
-// STUDENT COUNT — SUBJECT ENROLMENTS
-// ------------------------------------------
-
-const subjectIdsForStudents = [
-    ...new Set(
-        (subjects || [])
-            .map(item => item.subject_id)
-            .filter(Boolean)
-    )
-];
-
-if (subjectIdsForStudents.length === 0) {
-
-    teacherStudentCount.textContent = "0";
-
-} else {
-
-    const {
-        data: studentEnrollments,
-        error: studentCountError
-    } = await supabaseClient
-        .from("student_subjects")
-        .select("student_id")
-        .in("subject_id", subjectIdsForStudents);
-
-    if (studentCountError) {
-
-        console.error(
-            "Teacher student count error:",
-            studentCountError
+        } = await nexmeshFetchAllPages(() =>
+            supabaseClient
+                .from("timetable")
+                .select(`
+                    id,
+                    class_name,
+                    subject_id,
+                    teacher_name,
+                    room,
+                    day_of_week,
+                    start_time,
+                    end_time
+                `)
+                .eq("teacher_id", teacher.id)
+                .eq("school_id", schoolId)
+                .order("day_of_week")
+                .order("start_time")
+                .order("id", { ascending: true })
         );
 
-        teacherStudentCount.textContent = "—";
+        if (timetableError) throw timetableError;
 
-    } else {
-
-        const uniqueStudentIds = new Set(
-            (studentEnrollments || [])
-                .map(item => item.student_id)
-                .filter(Boolean)
+        const todayLessons = (timetable || []).filter(
+            lesson => lesson.day_of_week === weekday
         );
 
-        teacherStudentCount.textContent =
-            uniqueStudentIds.size;
+        if (teacherTodayTimetable) {
+            teacherTodayTimetable.replaceChildren();
 
-    }
-}
+            if (!todayLessons.length) {
+                teacherTodayTimetable.textContent =
+                    "No lessons scheduled for today.";
+            } else {
+                todayLessons.forEach(lesson => {
+                    const item = document.createElement("div");
+                    item.className = "teacher-today-lesson";
 
-        // ------------------------------------------
-        // ASSIGNMENTS
-        // ------------------------------------------
+                    const subject = subjectMap.get(lesson.subject_id);
+                    const start = lesson.start_time
+                        ? String(lesson.start_time).slice(0, 5)
+                        : "Time unavailable";
+                    const end = lesson.end_time
+                        ? String(lesson.end_time).slice(0, 5)
+                        : "";
+                    const time = end ? start + " – " + end : start;
 
-        const subjectIds =
-            subjects.map(
-                item => item.subject_id
+                    item.textContent = [
+                        time,
+                        subject?.name || "Subject",
+                        lesson.class_name || "Class",
+                        lesson.room || ""
+                    ].filter(Boolean).join(" • ");
+
+                    teacherTodayTimetable.appendChild(item);
+                });
+            }
+        }
+
+        // Count unique students enrolled across all of this teacher's subjects.
+        if (!subjectIds.length) {
+            setText(teacherStudentCount, "0");
+        } else {
+            const {
+                data: enrollments,
+                error: enrollmentError
+            } = await nexmeshFetchInChunks(
+                subjectIds,
+                ids => supabaseClient
+                    .from("student_subjects")
+                    .select("student_id")
+                    .in("subject_id", ids)
+                    .eq("school_id", schoolId)
+                    .order("student_id", { ascending: true })
             );
 
+            if (enrollmentError) throw enrollmentError;
 
-        if (subjectIds.length === 0) {
+            const uniqueStudents = new Set(
+                (enrollments || [])
+                    .map(item => item.student_id)
+                    .filter(Boolean)
+            );
 
-            teacherAssignmentCount.textContent =
-                "0";
+            setText(teacherStudentCount, uniqueStudents.size);
+        }
 
-            teacherUpcomingAssignments.textContent =
-                "No subjects assigned yet.";
-
+        // Count and display upcoming assignments using the school's date.
+        if (!subjectIds.length) {
+            setText(teacherAssignmentCount, "0");
+            setText(
+                teacherUpcomingAssignments,
+                "No subjects assigned yet."
+            );
         } else {
-
-            const today =
-                new Date()
-                    .toISOString()
-                    .split("T")[0];
-
-
             const {
                 data: assignments,
                 error: assignmentsError
-            } = await supabaseClient
-                .from("assignments")
-                .select(`
-                    id,
-                    title,
-                    due_date,
-                    subject_id
-                `)
-                .in(
-                    "subject_id",
-                    subjectIds
-                )
-                .gte(
-                    "due_date",
-                    today
-                )
-                .order(
-                    "due_date",
-                    {
-                        ascending: true
-                    }
-                );
+            } = await nexmeshFetchInChunks(
+                subjectIds,
+                ids => supabaseClient
+                    .from("assignments")
+                    .select("id, title, due_date, subject_id")
+                    .eq("school_id", schoolId)
+                    .in("subject_id", ids)
+                    .gte("due_date", schoolTimeContext.today)
+                    .order("due_date", { ascending: true })
+                    .order("id", { ascending: true })
+            );
 
+            if (assignmentsError) throw assignmentsError;
 
-            if (assignmentsError) {
+            const orderedAssignments = [...(assignments || [])].sort(
+                (left, right) =>
+                    String(left.due_date || "").localeCompare(
+                        String(right.due_date || "")
+                    ) ||
+                    String(left.title || "").localeCompare(
+                        String(right.title || "")
+                    )
+            );
 
-                console.error(
-                    "Teacher assignments error:",
-                    assignmentsError
-                );
+            setText(teacherAssignmentCount, orderedAssignments.length);
 
-                teacherAssignmentCount.textContent =
-                    "0";
+            if (teacherUpcomingAssignments) {
+                teacherUpcomingAssignments.replaceChildren();
 
-                teacherUpcomingAssignments.textContent =
-                    "Unable to load assignments.";
-
-            } else {
-
-                teacherAssignmentCount.textContent =
-                    assignments?.length || 0;
-
-
-                if (!assignments ||
-                    assignments.length === 0) {
-
+                if (!orderedAssignments.length) {
                     teacherUpcomingAssignments.textContent =
                         "No upcoming assignments.";
-
                 } else {
-
-                    teacherUpcomingAssignments.innerHTML =
-                        assignments
-                            .slice(0, 3)
-                            .map(
-                                assignment =>
-                                    `${nexmeshEscapeHTML(assignment.title)}
-                                    — Due ${assignment.due_date}`
-                            )
-                            .join("<br>");
-
+                    orderedAssignments.slice(0, 3).forEach(assignment => {
+                        const item = document.createElement("div");
+                        item.className = "teacher-upcoming-assignment";
+                        item.textContent =
+                            String(assignment.title || "Untitled assignment") +
+                            " — Due " +
+                            String(assignment.due_date || "Date unavailable");
+                        teacherUpcomingAssignments.appendChild(item);
+                    });
                 }
-
             }
-
         }
 
+        // teacher_duty is school-scoped and currently keyed by teacher_name.
+        // Count only this teacher's own duty slots for the current weekday.
+        const {
+            count: dutyCount,
+            error: dutyError
+        } = await supabaseClient
+            .from("teacher_duty")
+            .select("id", { count: "exact", head: true })
+            .eq("school_id", schoolId)
+            .eq("teacher_name", teacher.full_name)
+            .eq("duty_day", weekday);
 
-        // ------------------------------------------
-        // DUTY COUNT
-        // ------------------------------------------
+        if (dutyError) {
+            console.warn("Teacher duty count unavailable:", dutyError);
+            setText(teacherDutyCount, "—");
+        } else {
+            setText(teacherDutyCount, dutyCount ?? 0);
+        }
 
-        teacherDutyCount.textContent = "0";
-
-
-        console.log(
-            "TEACHER DASHBOARD LOADED:",
-            teacher
-        );
-
+        console.log("Teacher dashboard loaded for school:", schoolId);
 
     } catch (error) {
+        console.error("Teacher dashboard error:", error);
 
-        console.error(
-            "Teacher dashboard error:",
-            error
-        );
+        setText(teacherStudentCount, "—");
+        setText(teacherSubjectCount, "—");
+        setText(teacherAssignmentCount, "—");
+        setText(teacherDutyCount, "—");
 
+        if (teacherTodayTimetable) {
+            teacherTodayTimetable.textContent =
+                "Unable to load today's timetable.";
+        }
+
+        if (teacherUpcomingAssignments) {
+            teacherUpcomingAssignments.textContent =
+                "Unable to load upcoming assignments.";
+        }
     }
-
 }
-
-
 // ==========================================
 // START TEACHER DASHBOARD
 // ==========================================
