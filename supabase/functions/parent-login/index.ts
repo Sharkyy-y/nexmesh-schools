@@ -206,7 +206,6 @@ Deno.serve(async request => {
 
         // Reject deactivated or unassigned parent accounts before authentication.
         if (profile.is_active !== true || !profile.school_id) {
-            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -226,7 +225,6 @@ Deno.serve(async request => {
             authUser.user?.id !== profile.id ||
             !authUser.user?.email
         ) {
-            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
@@ -249,7 +247,6 @@ Deno.serve(async request => {
             !loginData.user ||
             loginData.user.id !== profile.id
         ) {
-            await adminClient.rpc("parent_login_rate_limit_fail", { p_identifier_hash: identifierHash });
             return response(
                 { error: "Invalid login details." },
                 401,
