@@ -19041,6 +19041,7 @@ if (window.location.pathname.includes("admin-timetable.html")) {
 
 let parentLinkedChildren = [];
 let selectedParentChild = null;
+let parentChildSelectionVersion = 0;
 
 
 async function initialiseParentDashboard() {
@@ -19187,6 +19188,202 @@ async function initialiseParentDashboard() {
             }).format(new Date())
         );
 
+        // PARENT PORTAL SECTION NAVIGATION
+        // ======================================
+
+        const parentViews = {
+            "#overview": {
+                id: "parentViewOverview",
+                title: "Parent Overview"
+            },
+            "#academics": {
+                id: "parentViewAcademics",
+                title: "Academic Progress"
+            },
+            "#attendance": {
+                id: "parentViewAttendance",
+                title: "Attendance"
+            },
+            "#assignments": {
+                id: "parentViewAssignments",
+                title: "Assignments"
+            },
+            "#communication": {
+                id: "parentViewAnnouncements",
+                title: "Announcements"
+            },
+            "#achievements": {
+                id: "parentViewAchievements",
+                title: "Achievement Portfolio"
+            },
+            "#family": {
+                id: "parentViewFamily",
+                title: "Family Centre"
+            },
+            "#profile": {
+                id: "parentViewProfile",
+                title: "My Profile"
+            }
+        };
+
+        const parentSidebarLinks = document.querySelectorAll(
+            ".parent-sidebar .nav-item[href^='#']"
+        );
+
+        function showParentView(hash) {
+
+            const selectedView = parentViews[hash] || parentViews["#overview"];
+
+            document.querySelectorAll(".parent-view").forEach(view => {
+                view.classList.remove("active");
+            });
+
+            const targetView = document.getElementById(selectedView.id);
+
+            if (targetView) {
+                targetView.classList.add("active");
+            }
+
+            parentSidebarLinks.forEach(link => {
+                link.classList.toggle(
+                    "active",
+                    link.getAttribute("href") === hash
+                );
+            });
+
+            const pageTitle = document.getElementById("parentPageTitle");
+
+            if (pageTitle) {
+                pageTitle.textContent = selectedView.title;
+            }
+
+            if (hash === "#profile") {
+                setText("parentProfileName", profile.full_name || "Parent");
+                setText("parentProfileEmail", profile.email || user.email || "Not available");
+            }
+
+            window.scrollTo({
+                top: 0,
+                behavior: "smooth"
+            });
+        }
+
+        parentSidebarLinks.forEach(link => {
+
+            link.addEventListener("click", event => {
+
+                event.preventDefault();
+
+                const hash = link.getAttribute("href");
+
+                showParentView(hash);
+
+                history.replaceState(null, "", hash);
+            });
+        });
+
+        // Always open Overview when the parent dashboard loads.
+        showParentView("#overview");
+
+        // ==========================================
+// FAMILY CENTRE CATEGORY NAVIGATION
+// ==========================================
+
+const familyCategoryMenu = document.getElementById(
+    "parentFamilyCategories"
+);
+
+const familyCategoryPanels = {
+    fees: document.getElementById("parentFamilyFeesPanel"),
+    calendar: document.getElementById("parentFamilyCalendarPanel"),
+    teacher: document.getElementById("parentFamilyTeacherPanel")
+};
+
+const familySection = document.getElementById("parentViewFamily");
+if (familyCategoryMenu && familySection) {
+
+    const backButton = document.createElement("button");
+
+    backButton.type = "button";
+    backButton.className = "parent-family-back-button";
+    backButton.textContent = "← Back to Family Centre";
+
+    backButton.addEventListener("click", () => {
+
+        Object.values(familyCategoryPanels).forEach(panel => {
+            if (panel) panel.hidden = true;
+        });
+
+        familyCategoryMenu.hidden = false;
+
+        backButton.remove();
+
+        familyCategoryMenu.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+
+    });
+
+    familyCategoryMenu
+        .querySelectorAll("[data-family-category]")
+        .forEach(card => {
+
+            card.addEventListener("click", () => {
+
+                const category = card.dataset.familyCategory;
+
+                const selectedPanel = familyCategoryPanels[category];
+
+                if (!selectedPanel) return;
+
+                Object.values(familyCategoryPanels).forEach(panel => {
+                    if (panel) panel.hidden = true;
+                });
+
+                familyCategoryMenu.hidden = true;
+
+                backButton.remove();
+
+                selectedPanel.prepend(backButton);
+
+                selectedPanel.hidden = false;
+
+                selectedPanel.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start"
+                });
+
+            });
+
+        });
+
+}
+
+        // ======================================
+
+        // 8. LOGOUT
+
+        const logoutButton = getElement("parentLogout");
+
+        if (logoutButton && !logoutButton.dataset.initialized) {
+            logoutButton.dataset.initialized = "true";
+
+            logoutButton.addEventListener("click", async event => {
+                event.preventDefault();
+
+                const { error } = await supabaseClient.auth.signOut();
+
+                if (error) {
+                    alert("Unable to log out. Please try again.");
+                    return;
+                }
+
+                window.location.href = "login.html";
+            });
+        }
+
+
         // 3. GET LINKED CHILDREN
 
         const {
@@ -19195,7 +19392,8 @@ async function initialiseParentDashboard() {
         } = await supabaseClient
             .from("parent_students")
             .select("student_id, relationship")
-            .eq("parent_id", user.id);
+            .eq("parent_id", user.id)
+            .eq("school_id", profile.school_id);
 
         if (linksError) throw linksError;
 
@@ -19211,16 +19409,34 @@ async function initialiseParentDashboard() {
             }
 
             setText("parentStudentName", "No linked students");
+            setText("parentStudentClass", "No student linked");
+            setText("parentAdmission", "—");
+            setText("parentRelationship", "—");
+            setText("parentStudentInitial", "—");
             setText("parentAcademicAverage", "—");
             setText("parentAttendance", "—");
             setText("parentUpcomingAssignments", "—");
             setText("parentConduct", "—");
+            setText("parentFeeTotalCharges", "—");
+            setText("parentFeeTotalPaid", "—");
+            setText("parentFeeOutstanding", "—");
+            setText("parentNotificationCount", "0");
 
-            showError("parentAcademicContent", "No linked student available.");
-            showError("parentAttendanceContent", "No linked student available.");
-            showError("parentAssignmentsList", "No linked student available.");
-            showError("parentAnnouncementsList", "No linked student available.");
-            showError("parentAchievementsContent", "No linked student available.");
+            showError("parentAcademicContent", "Link a student to this parent account to view academic records.");
+            showError("parentAttendanceContent", "Link a student to this parent account to view attendance.");
+            showError("parentAssignmentsList", "Link a student to this parent account to view assignments.");
+            showError("parentAnnouncementsList", "Link a student to this parent account to view announcements.");
+            showError("parentAchievementsContent", "Link a student to this parent account to view achievements.");
+            showError("parentFeeStatementsList", "No linked student is available for fee statements.");
+            showError("parentTeacherMessagesList", "No linked student is available for teacher communication.");
+
+            const contactTeacher = getElement("parentContactTeacher");
+            const contactSubject = getElement("parentContactSubject");
+            if (contactTeacher) contactTeacher.innerHTML = '<option value="">No linked student</option>';
+            if (contactSubject) contactSubject.innerHTML = '<option value="">No subjects available</option>';
+
+            const actionCentre = getElement("parentActionCentre");
+            if (actionCentre) actionCentre.textContent = "Link a student to see updates that need your attention.";
 
             return;
         }
@@ -19234,6 +19450,7 @@ async function initialiseParentDashboard() {
             .from("students")
             .select("id, full_name, admission_number, class_name, school_id")
             .in("id", studentIds)
+            .eq("school_id", profile.school_id)
             .order("full_name");
 
         if (studentsError) throw studentsError;
@@ -19263,7 +19480,7 @@ async function initialiseParentDashboard() {
 
                 option.value = student.id;
                 option.textContent =
-                    `${nexmeshEscapeHTML(student.full_name)} (${student.admission_number})`;
+                    `${student.full_name || "Student"} (${student.admission_number || "—"})`;
 
                 childSelect.appendChild(option);
             });
@@ -19278,6 +19495,11 @@ async function initialiseParentDashboard() {
             );
 
             if (!student) return;
+
+            const selectionVersion = ++parentChildSelectionVersion;
+            const isCurrentSelection = () =>
+                selectionVersion === parentChildSelectionVersion &&
+                selectedParentChild?.id === student.id;
 
             selectedParentChild = student;
 
@@ -19328,11 +19550,23 @@ const addParentAction = (
                 "parentAttendanceContent",
                 "parentAssignmentsList",
                 "parentAnnouncementsList",
-                "parentAchievementsContent"
+                "parentAchievementsContent",
+                "parentFeeStatementsList",
+                "parentTeacherMessagesList"
             ].forEach(id => {
                 const element = getElement(id);
                 if (element) element.textContent = "Loading...";
             });
+
+            setText("parentFeeTotalCharges", "Loading...");
+            setText("parentFeeTotalPaid", "Loading...");
+            setText("parentFeeOutstanding", "Loading...");
+            setText("parentActionCentre", "Preparing updates...");
+
+            const contactTeacher = getElement("parentContactTeacher");
+            const contactSubject = getElement("parentContactSubject");
+            if (contactTeacher) contactTeacher.innerHTML = '<option value="">Loading teachers...</option>';
+            if (contactSubject) contactSubject.innerHTML = '<option value="">Select a teacher first</option>';
 
             // Each section has its own error handling.
             // One failed query will not stop the others.
@@ -19343,6 +19577,7 @@ const addParentAction = (
                         .from("grades")
                         .select("id, subject_id, assessment, score, max_score, comments, created_at")
                         .eq("student_id", student.id)
+                        .eq("school_id", profile.school_id)
                         .order("created_at", { ascending: false });
 
                     if (error) throw error;
@@ -19361,7 +19596,8 @@ const addParentAction = (
                             await supabaseClient
                                 .from("subjects")
                                 .select("id, name, code")
-                                .in("id", gradeSubjectIds);
+                                .in("id", gradeSubjectIds)
+                                .eq("school_id", profile.school_id);
 
                         if (gradeSubjectsError) {
                             console.warn("Parent grade subject names unavailable:", gradeSubjectsError);
@@ -19721,6 +19957,7 @@ buttonsContainer.querySelector("button")?.click();
                         .from("attendance")
                         .select("id, date, status")
                         .eq("student_id", student.id)
+                        .eq("school_id", profile.school_id)
                         .order("date", { ascending: false });
 
                     if (error) throw error;
@@ -19739,10 +19976,13 @@ buttonsContainer.querySelector("button")?.click();
                         String(record.status).toLowerCase() === "absent"
                     ).length;
 
-                    const percentage = records.length > 0
-                        ? Math.round(
-                            ((present + late) / records.length) * 100
-                        )
+                    const excused = records.filter(record =>
+                        String(record.status).toLowerCase() === "excused"
+                    ).length;
+
+                    const attendanceDays = present + late + absent;
+                    const percentage = attendanceDays > 0
+                        ? Math.round(((present + late) / attendanceDays) * 100)
                         : null;
 
                     // Add attendance alert to Parent Action Centre
@@ -19781,7 +20021,8 @@ if (container) {
         },
         { label: "Present", value: present, icon: "✅" },
         { label: "Late", value: late, icon: "🕒" },
-        { label: "Absent", value: absent, icon: "❌" }
+        { label: "Absent", value: absent, icon: "❌" },
+        { label: "Excused", value: excused, icon: "ⓘ" }
     ];
 
     summaryItems.forEach(item => {
@@ -19834,7 +20075,8 @@ if (container) {
     [
         { label: "Present", color: "#16834a" },
         { label: "Late", color: "#e49a28" },
-        { label: "Absent", color: "#d95353" }
+        { label: "Absent", color: "#d95353" },
+        { label: "Excused", color: "#7b8794" }
     ].forEach(item => {
         const legendItem = document.createElement("span");
         legendItem.className = "attendance-legend-item";
@@ -19863,7 +20105,7 @@ if (container) {
 
         chartContainer.innerHTML = "";
 
-        const today = new Date();
+        const today = new Date(parentSchoolTime.today + "T12:00:00");
         today.setHours(0, 0, 0, 0);
 
         const buckets = [];
@@ -19928,6 +20170,9 @@ if (container) {
                 ).length,
                 absent: matchingRecords.filter(
                     record => String(record.status).toLowerCase() === "absent"
+                ).length,
+                excused: matchingRecords.filter(
+                    record => String(record.status).toLowerCase() === "excused"
                 ).length
             };
         });
@@ -19935,7 +20180,7 @@ if (container) {
         const maximumTotal = Math.max(
             1,
             ...chartData.map(item =>
-                item.present + item.late + item.absent
+                item.present + item.late + item.absent + item.excused
             )
         );
 
@@ -19961,7 +20206,8 @@ if (container) {
             [
                 { label: "Present", value: item.present, color: "#16834a" },
                 { label: "Late", value: item.late, color: "#e49a28" },
-                { label: "Absent", value: item.absent, color: "#d95353" }
+                { label: "Absent", value: item.absent, color: "#d95353" },
+                { label: "Excused", value: item.excused, color: "#7b8794" }
             ].forEach(segmentData => {
 
                 if (segmentData.value === 0) return;
@@ -20148,6 +20394,7 @@ if (container) {
                     const { data, error } = await supabaseClient
                         .from("assignments")
                         .select("id, subject_id, title, description, due_date, class_name")
+                        .eq("school_id", profile.school_id)
                         .gte("due_date", today)
                         .order("due_date", { ascending: true });
 
@@ -20171,7 +20418,8 @@ if (container) {
                             await supabaseClient
                                 .from("subjects")
                                 .select("id, name, code")
-                                .in("id", assignmentSubjectIds);
+                                .in("id", assignmentSubjectIds)
+                                .eq("school_id", profile.school_id);
 
                         if (assignmentSubjectsError) {
                             console.warn("Parent assignment subject names unavailable:", assignmentSubjectsError);
@@ -20281,6 +20529,7 @@ assignments.forEach(assignment => {
                         .from("conduct_records")
                         .select("id, type, title, description, points, created_at")
                         .eq("student_id", student.id)
+                        .eq("school_id", profile.school_id)
                         .order("created_at", { ascending: false });
 
                     if (error) throw error;
@@ -20402,12 +20651,21 @@ Array.from(achievementGroups.values())
                     const { data, error } = await supabaseClient
                         .from("announcements")
                         .select("id, title, message, target_role, target_class, created_at")
+                        .eq("school_id", profile.school_id)
                         .order("created_at", { ascending: false })
-                        .limit(10);
+                        .limit(1000);
 
                     if (error) throw error;
 
-                    const announcements = data || [];
+                    const announcements = (data || []).filter(announcement => {
+                        const targetClass = String(announcement.target_class || "").trim();
+                        return (
+                            !targetClass ||
+                            ["all", "all classes"].includes(targetClass.toLowerCase()) ||
+                            nexmeshNormalizeClassName(targetClass) ===
+                                nexmeshNormalizeClassName(student.class_name)
+                        );
+                    }).slice(0, 10);
 
                     // Add recent school announcements to Parent Action Centre
 announcements.slice(0, 3).forEach(announcement => {
@@ -20515,12 +20773,13 @@ const loadSchoolCalendar = async () => {
             return `${year}-${month}-${day}`;
         };
 
-        const today = new Date();
-        const todayKey = makeDateKey(today);
+        const todayKey = parentSchoolTime.today;
+        const [schoolTodayYear, schoolTodayMonth] =
+            todayKey.split("-").map(Number);
 
         let displayedMonth = new Date(
-            today.getFullYear(),
-            today.getMonth(),
+            schoolTodayYear,
+            schoolTodayMonth - 1,
             1
         );
 
@@ -20856,12 +21115,27 @@ const loadSchoolCalendar = async () => {
     loadConduct(),
     loadAnnouncements(),
     loadSchoolCalendar(),
-    loadParentFeeStatements(student.id),
+    loadParentFeeStatements(
+        student.id,
+        selectionVersion,
+        profile.school_id,
+        parentSchoolTime
+    ),
 
     // PARENT TEACHER COMMUNICATION
-    loadParentTeacherDirectory(student.id),
-    loadParentTeacherMessages(student.id)
+    loadParentTeacherDirectory(
+        student.id,
+        selectionVersion,
+        profile.school_id
+    ),
+    loadParentTeacherMessages(
+        student.id,
+        selectionVersion,
+        profile.school_id
+    )
 ]);
+
+if (!isCurrentSelection()) return;
 
           
 // DISPLAY PARENT ACTION CENTRE
@@ -20940,179 +21214,6 @@ if (actionCentre) {
 
 
         // ======================================
-        // PARENT PORTAL SECTION NAVIGATION
-        // ======================================
-
-        const parentViews = {
-            "#overview": {
-                id: "parentViewOverview",
-                title: "Parent Overview"
-            },
-            "#academics": {
-                id: "parentViewAcademics",
-                title: "Academic Progress"
-            },
-            "#attendance": {
-                id: "parentViewAttendance",
-                title: "Attendance"
-            },
-            "#assignments": {
-                id: "parentViewAssignments",
-                title: "Assignments"
-            },
-            "#communication": {
-                id: "parentViewAnnouncements",
-                title: "Announcements"
-            },
-            "#achievements": {
-                id: "parentViewAchievements",
-                title: "Achievement Portfolio"
-            },
-            "#family": {
-                id: "parentViewFamily",
-                title: "Family Centre"
-            },
-            "#profile": {
-                id: "parentViewProfile",
-                title: "My Profile"
-            }
-        };
-
-        const parentSidebarLinks = document.querySelectorAll(
-            ".parent-sidebar .nav-item[href^='#']"
-        );
-
-        function showParentView(hash) {
-
-            const selectedView = parentViews[hash] || parentViews["#overview"];
-
-            document.querySelectorAll(".parent-view").forEach(view => {
-                view.classList.remove("active");
-            });
-
-            const targetView = document.getElementById(selectedView.id);
-
-            if (targetView) {
-                targetView.classList.add("active");
-            }
-
-            parentSidebarLinks.forEach(link => {
-                link.classList.toggle(
-                    "active",
-                    link.getAttribute("href") === hash
-                );
-            });
-
-            const pageTitle = document.getElementById("parentPageTitle");
-
-            if (pageTitle) {
-                pageTitle.textContent = selectedView.title;
-            }
-
-            if (hash === "#profile") {
-                setText("parentProfileName", profile.full_name || "Parent");
-                setText("parentProfileEmail", profile.email || user.email || "Not available");
-            }
-
-            window.scrollTo({
-                top: 0,
-                behavior: "smooth"
-            });
-        }
-
-        parentSidebarLinks.forEach(link => {
-
-            link.addEventListener("click", event => {
-
-                event.preventDefault();
-
-                const hash = link.getAttribute("href");
-
-                showParentView(hash);
-
-                history.replaceState(null, "", hash);
-            });
-        });
-
-        // Always open Overview when the parent dashboard loads.
-        showParentView("#overview");
-
-        // ==========================================
-// FAMILY CENTRE CATEGORY NAVIGATION
-// ==========================================
-
-const familyCategoryMenu = document.getElementById(
-    "parentFamilyCategories"
-);
-
-const familyCategoryPanels = {
-    fees: document.getElementById("parentFamilyFeesPanel"),
-    calendar: document.getElementById("parentFamilyCalendarPanel"),
-    teacher: document.getElementById("parentFamilyTeacherPanel")
-};
-
-const familySection = document.getElementById("parentViewFamily");
-if (familyCategoryMenu && familySection) {
-
-    const backButton = document.createElement("button");
-
-    backButton.type = "button";
-    backButton.className = "parent-family-back-button";
-    backButton.textContent = "← Back to Family Centre";
-
-    backButton.addEventListener("click", () => {
-
-        Object.values(familyCategoryPanels).forEach(panel => {
-            if (panel) panel.hidden = true;
-        });
-
-        familyCategoryMenu.hidden = false;
-
-        backButton.remove();
-
-        familyCategoryMenu.scrollIntoView({
-            behavior: "smooth",
-            block: "start"
-        });
-
-    });
-
-    familyCategoryMenu
-        .querySelectorAll("[data-family-category]")
-        .forEach(card => {
-
-            card.addEventListener("click", () => {
-
-                const category = card.dataset.familyCategory;
-
-                const selectedPanel = familyCategoryPanels[category];
-
-                if (!selectedPanel) return;
-
-                Object.values(familyCategoryPanels).forEach(panel => {
-                    if (panel) panel.hidden = true;
-                });
-
-                familyCategoryMenu.hidden = true;
-
-                backButton.remove();
-
-                selectedPanel.prepend(backButton);
-
-                selectedPanel.hidden = false;
-
-                selectedPanel.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start"
-                });
-
-            });
-
-        });
-
-}
-
-        // ======================================
         // 6. SELECT FIRST CHILD
         // ======================================
 
@@ -21130,27 +21231,6 @@ if (familyCategoryMenu && familySection) {
                     await loadSelectedChild(childSelect.value);
                 });
             }
-        }
-
-        // 8. LOGOUT
-
-        const logoutButton = getElement("parentLogout");
-
-        if (logoutButton && !logoutButton.dataset.initialized) {
-            logoutButton.dataset.initialized = "true";
-
-            logoutButton.addEventListener("click", async event => {
-                event.preventDefault();
-
-                const { error } = await supabaseClient.auth.signOut();
-
-                if (error) {
-                    alert("Unable to log out. Please try again.");
-                    return;
-                }
-
-                window.location.href = "login.html";
-            });
         }
 
         console.log(
@@ -25622,7 +25702,9 @@ if (
 
             // VALIDATION
 
-            if (!selectedParentChild) {
+            const targetChild = selectedParentChild;
+
+            if (!targetChild) {
 
                 alert("Please select a child first.");
 
@@ -25632,13 +25714,6 @@ if (
             if (!teacherId) {
 
                 alert("Please select a teacher.");
-
-                return;
-            }
-
-            if (!subjectId) {
-
-                alert("Please select a subject.");
 
                 return;
             }
@@ -25703,11 +25778,11 @@ if (
 
                         parent_id: parentId,
 
-                        student_id: selectedParentChild.id,
+                        student_id: targetChild.id,
 
                         teacher_id: teacherId,
 
-                        subject_id: subjectId,
+                        subject_id: subjectId || null,
 
                         request_type: requestType,
 
@@ -25727,6 +25802,14 @@ if (
 
                 if (error) throw error;
 
+
+                // Do not repaint or clear a newly selected child's form.
+                if (
+                    selectedParentChild?.id !== targetChild.id ||
+                    document.getElementById("parentChildSelect")?.value !== targetChild.id
+                ) {
+                    return;
+                }
 
                 // RESET FORM
 
@@ -25748,7 +25831,7 @@ if (
                 // REFRESH HISTORY
 
                 await loadParentTeacherMessages(
-                    selectedParentChild.id
+                    targetChild.id
                 );
 
 
