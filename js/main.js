@@ -10166,7 +10166,6 @@ async function loadTeacherDashboard() {
         );
 
         if (subjectsError) throw subjectsError;
-        if (!isCurrentSelection()) return;
 
         const subjectIds = [...new Set(
             (teacherSubjects || [])
@@ -10313,7 +10312,6 @@ async function loadTeacherDashboard() {
             );
 
             if (assignmentsError) throw assignmentsError;
-        if (!isCurrentSelection()) return;
 
             const orderedAssignments = [...(assignments || [])].sort(
                 (left, right) =>
