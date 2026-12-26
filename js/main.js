@@ -5842,17 +5842,9 @@ async function loadAdminTeachers() {
             error
         } = await nexmeshFetchAllPages(() =>
             supabaseClient
-                .from("teachers")
-                .select(`
-                    id,
-                    full_name,
-                    email,
-                    phone,
-                    gender,
-                    date_of_birth,
-                    address,
-                    is_active
-                `)
+                .rpc("admin_get_teacher_directory", {
+                    p_teacher_id: null
+                })
                 .order("full_name", {
                     ascending: true
                 })
@@ -6063,11 +6055,9 @@ window.openEditTeacherModal = async function (teacherId) {
         data: teacher,
         error
     } = await supabaseClient
-        .from("teachers")
-        .select(
-            "id, full_name, email, phone, gender, date_of_birth, address"
-        )
-        .eq("id", teacherId)
+        .rpc("admin_get_teacher_directory", {
+            p_teacher_id: teacherId
+        })
         .single();
 
     console.log(
@@ -16256,8 +16246,9 @@ async function loadAdminCredentials() {
             error: teacherError
         } = await nexmeshFetchAllPages(() =>
             supabaseClient
-                .from("teachers")
-                .select("id, full_name, email, phone, is_active")
+                .rpc("admin_get_teacher_directory", {
+                    p_teacher_id: null
+                })
                 .order("full_name", { ascending: true })
                 .order("id", { ascending: true })
         );
