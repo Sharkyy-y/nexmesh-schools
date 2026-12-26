@@ -24862,7 +24862,7 @@ if (reminderError) {
             const { data: payments, error: paymentsError } =
                 await supabaseClient
                     .from("fee_payments")
-                    .select("id, statement_id, amount, payment_date, method, reference_number")
+                    .select("id, statement_id, amount, payment_date, payment_method, reference_number")
                     .in("statement_id", statementIds)
                     .eq("school_id", schoolId)
                     .order("payment_date", { ascending: false });
@@ -25132,7 +25132,7 @@ if (feeReminders && feeReminders.length > 0) {
                     addFeeText(
                         paymentCard,
                         "span",
-                        payment.method || "Payment"
+                        payment.payment_method || "Payment"
                     );
 
                     addFeeText(
