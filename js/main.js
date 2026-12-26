@@ -25827,6 +25827,11 @@ if (
                 return;
             }
 
+            if (message.length > 5000) {
+                alert("Your message must be 5,000 characters or fewer.");
+                return;
+            }
+
             if (
                 requestType === "meeting" &&
                 (!meetingDate || !meetingTime)
@@ -25871,6 +25876,12 @@ if (
 
                 }
 
+                if (
+                    selectedParentChild?.id !== targetChild.id ||
+                    document.getElementById("parentChildSelect")?.value !== targetChild.id
+                ) {
+                    return;
+                }
 
                 // SAVE COMMUNICATION
 
@@ -25938,6 +25949,14 @@ if (
 
 
             } catch (error) {
+
+                if (
+                    selectedParentChild?.id !== targetChild.id ||
+                    document.getElementById("parentChildSelect")?.value !== targetChild.id
+                ) {
+                    console.error("Parent communication for previous child failed:", error);
+                    return;
+                }
 
                 console.error(
                     "PARENT COMMUNICATION SEND ERROR:",
