@@ -10166,6 +10166,7 @@ async function loadTeacherDashboard() {
         );
 
         if (subjectsError) throw subjectsError;
+        if (!isCurrentSelection()) return;
 
         const subjectIds = [...new Set(
             (teacherSubjects || [])
@@ -10312,6 +10313,7 @@ async function loadTeacherDashboard() {
             );
 
             if (assignmentsError) throw assignmentsError;
+        if (!isCurrentSelection()) return;
 
             const orderedAssignments = [...(assignments || [])].sort(
                 (left, right) =>
@@ -19581,6 +19583,7 @@ const addParentAction = (
                         .order("created_at", { ascending: false });
 
                     if (error) throw error;
+                    if (!isCurrentSelection()) return;
 
                     const gradeList = data || [];
 
@@ -19599,6 +19602,7 @@ const addParentAction = (
                                 .in("id", gradeSubjectIds)
                                 .eq("school_id", profile.school_id);
 
+                        if (!isCurrentSelection()) return;
                         if (gradeSubjectsError) {
                             console.warn("Parent grade subject names unavailable:", gradeSubjectsError);
                         } else {
@@ -19942,6 +19946,7 @@ buttonsContainer.querySelector("button")?.click();
 } // Closes if (academicContainer)
 
 } catch (error) { // Closes try and handles errors
+    if (!isCurrentSelection()) return;
     console.error("Parent grades error:", error);
     setText("parentAcademicAverage", "Unavailable");
     showError(
@@ -19961,6 +19966,7 @@ buttonsContainer.querySelector("button")?.click();
                         .order("date", { ascending: false });
 
                     if (error) throw error;
+                    if (!isCurrentSelection()) return;
 
                     const records = data || [];
 
@@ -20378,6 +20384,7 @@ if (container) {
 }
 
                 } catch (error) {
+                    if (!isCurrentSelection()) return;
                     console.error("Parent attendance error:", error);
                     setText("parentAttendance", "Unavailable");
                     showError(
@@ -20399,10 +20406,28 @@ if (container) {
                         .order("due_date", { ascending: true });
 
                     if (error) throw error;
+                    if (!isCurrentSelection()) return;
+
+                    const {
+                        data: enrolledSubjects,
+                        error: enrolledSubjectsError
+                    } = await supabaseClient
+                        .from("student_subjects")
+                        .select("subject_id")
+                        .eq("student_id", student.id)
+                        .eq("school_id", profile.school_id);
+
+                    if (enrolledSubjectsError) throw enrolledSubjectsError;
+                    if (!isCurrentSelection()) return;
+
+                    const enrolledSubjectIds = new Set(
+                        (enrolledSubjects || []).map(item => item.subject_id).filter(Boolean)
+                    );
 
                     const assignments = (data || []).filter(assignment =>
                         nexmeshNormalizeClassName(assignment.class_name) ===
-                        nexmeshNormalizeClassName(student.class_name)
+                            nexmeshNormalizeClassName(student.class_name) &&
+                        (!assignment.subject_id || enrolledSubjectIds.has(assignment.subject_id))
                     );
 
                     // Resolve subjects separately; embedded subjects are ambiguous
@@ -20421,6 +20446,7 @@ if (container) {
                                 .in("id", assignmentSubjectIds)
                                 .eq("school_id", profile.school_id);
 
+                        if (!isCurrentSelection()) return;
                         if (assignmentSubjectsError) {
                             console.warn("Parent assignment subject names unavailable:", assignmentSubjectsError);
                         } else {
@@ -20514,6 +20540,7 @@ assignments.forEach(assignment => {
                     );
 
                 } catch (error) {
+                    if (!isCurrentSelection()) return;
                     console.error("Parent assignments error:", error);
                     setText("parentUpcomingAssignments", "Unavailable");
                     showError(
@@ -20533,6 +20560,7 @@ assignments.forEach(assignment => {
                         .order("created_at", { ascending: false });
 
                     if (error) throw error;
+                    if (!isCurrentSelection()) return;
 
                     const records = data || [];
 
@@ -20634,6 +20662,7 @@ Array.from(achievementGroups.values())
                     );
 
                 } catch (error) {
+                    if (!isCurrentSelection()) return;
                     console.error("Parent conduct error:", error);
                     setText("parentConduct", "Unavailable");
                     showError(
@@ -20656,6 +20685,7 @@ Array.from(achievementGroups.values())
                         .limit(1000);
 
                     if (error) throw error;
+                    if (!isCurrentSelection()) return;
 
                     const announcements = (data || []).filter(announcement => {
                         const targetClass = String(announcement.target_class || "").trim();
@@ -20723,6 +20753,7 @@ announcements.slice(0, 3).forEach(announcement => {
                     );
 
                 } catch (error) {
+                    if (!isCurrentSelection()) return;
                     console.error("Parent announcements error:", error);
                     setText("parentNotificationCount", "—");
                     showError(
@@ -20755,10 +20786,12 @@ const loadSchoolCalendar = async () => {
                 location,
                 category
             `)
+            .eq("school_id", profile.school_id)
             .order("event_date", { ascending: true })
             .limit(200);
 
         if (error) throw error;
+        if (!isCurrentSelection()) return;
 
         const events = data || [];
 
@@ -21093,6 +21126,7 @@ const loadSchoolCalendar = async () => {
         calendarContainer.appendChild(upcomingSection);
 
     } catch (error) {
+        if (!isCurrentSelection()) return;
         console.error("Parent school calendar error:", error);
 
         calendarContainer.innerHTML = "";
@@ -21322,6 +21356,7 @@ async function loadFeeManagementStudents() {
             );
 
         if (statementError) throw statementError;
+        if (!isCurrentSelection()) return;
 
         const statementList = statements || [];
 
@@ -24705,7 +24740,16 @@ document.getElementById("feePaymentForm")
 // PARENT PORTAL - FEE STATEMENTS
 // ==========================================
 
-async function loadParentFeeStatements(studentId) {
+async function loadParentFeeStatements(
+    studentId,
+    selectionVersion = parentChildSelectionVersion,
+    schoolId = null,
+    schoolContext = null
+) {
+
+    const isCurrentSelection = () =>
+        selectionVersion === parentChildSelectionVersion &&
+        selectedParentChild?.id === studentId;
 
     const container = document.getElementById(
         "parentFeeStatementsList"
@@ -24725,11 +24769,29 @@ async function loadParentFeeStatements(studentId) {
         "parentFeeOutstanding"
     );
 
-    const formatMoney = amount =>
-        "KSh " + Number(amount || 0).toLocaleString("en-KE", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+    const formatMoney = amount => {
+        const value = Number(amount || 0);
+        const safeAmount = Number.isFinite(value) ? value : 0;
+        const currencyCode = String(schoolContext?.currencyCode || "KES").toUpperCase();
+        const locale = schoolContext?.locale || "en-KE";
+
+        try {
+            return new Intl.NumberFormat(locale, {
+                style: "currency",
+                currency: currencyCode,
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(safeAmount);
+        } catch (error) {
+            console.warn("Parent fee currency formatting unavailable:", error);
+            return new Intl.NumberFormat("en-KE", {
+                style: "currency",
+                currency: "KES",
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(safeAmount);
+        }
+    };
 
     const addFeeText = (parent, tag, value, className = "") => {
 
@@ -24759,8 +24821,9 @@ async function loadParentFeeStatements(studentId) {
         const { data: statements, error: statementError } =
             await supabaseClient
                 .from("fee_statements")
-                .select("*")
+                .select("id, student_id, academic_year, term, previous_balance, due_date, notes, created_at")
                 .eq("student_id", studentId)
+                .eq("school_id", schoolId)
                 .order("created_at", { ascending: false });
 
         if (statementError) throw statementError;
@@ -24771,55 +24834,54 @@ async function loadParentFeeStatements(studentId) {
 const { data: feeReminders, error: reminderError } =
     await supabaseClient
         .from("parent_fee_reminders")
-        .select("*")
+        .select("id, title, message, amount, created_at, read_at")
         .eq("student_id", studentId)
+        .eq("school_id", schoolId)
         .order("created_at", { ascending: false });
 
+if (!isCurrentSelection()) return;
 if (reminderError) {
     console.error("Fee reminder loading error:", reminderError);
-}
-
-        if (statementList.length === 0) {
-    container.innerHTML = "";
-    addFeeText(
-        container,
-        "p",
-        "No fee statements have been issued for this student yet.",
-        "parent-loading"
-    );
 }
 
         const statementIds = statementList.map(
             statement => statement.id
         );
 
-        // GET ALL STATEMENT CHARGES
+        let feeItems = [];
+        let feePayments = [];
 
-        const { data: items, error: itemsError } =
-            await supabaseClient
-                .from("fee_statement_items")
-                .select("*")
-                .in("statement_id", statementIds);
+        // Do not issue an empty .in("statement_id", []) request.
+        if (statementIds.length > 0) {
+            const { data: items, error: itemsError } =
+                await supabaseClient
+                    .from("fee_statement_items")
+                    .select("id, statement_id, description, amount, created_at")
+                    .in("statement_id", statementIds)
+                    .eq("school_id", schoolId);
 
-        if (itemsError) throw itemsError;
+            if (itemsError) throw itemsError;
+            if (!isCurrentSelection()) return;
 
-        // GET ALL PAYMENTS
+            const { data: payments, error: paymentsError } =
+                await supabaseClient
+                    .from("fee_payments")
+                    .select("id, statement_id, amount, payment_date, payment_method, reference_number")
+                    .in("statement_id", statementIds)
+                    .eq("school_id", schoolId)
+                    .order("payment_date", { ascending: false });
 
-        const { data: payments, error: paymentsError } =
-            await supabaseClient
-                .from("fee_payments")
-                .select("*")
-                .in("statement_id", statementIds)
-                .order("payment_date", { ascending: false });
+            if (paymentsError) throw paymentsError;
+            if (!isCurrentSelection()) return;
 
-        if (paymentsError) throw paymentsError;
-
-        const feeItems = items || [];
-        const feePayments = payments || [];
+            feeItems = items || [];
+            feePayments = payments || [];
+        }
 
         let grandTotalCharges = 0;
         let grandTotalPaid = 0;
 
+        if (!isCurrentSelection()) return;
         container.innerHTML = "";
 
         // DISPLAY PARENT FEE REMINDERS
@@ -24845,8 +24907,7 @@ if (feeReminders && feeReminders.length > 0) {
 
         const amount = document.createElement("strong");
         amount.textContent =
-            "Outstanding Amount: KSh " +
-            Number(reminder.amount).toLocaleString("en-KE");
+            "Outstanding Amount: " + formatMoney(reminder.amount);
 
         const date = document.createElement("small");
         date.textContent =
@@ -24864,6 +24925,15 @@ if (feeReminders && feeReminders.length > 0) {
 
     container.appendChild(reminderSection);
 }
+
+        if (statementList.length === 0) {
+            addFeeText(
+                container,
+                "p",
+                "No fee statements have been issued for this student yet.",
+                "parent-loading"
+            );
+        }
 
         // DISPLAY EACH STATEMENT
 
@@ -25174,6 +25244,7 @@ card.appendChild(downloadButton);
 
     } catch (error) {
 
+        if (!isCurrentSelection()) return;
         console.error("PARENT FEE STATEMENTS ERROR:", error);
 
         container.innerHTML = "";
@@ -25201,7 +25272,15 @@ let parentTeacherSubjects = [];
 // LOAD TEACHERS FOR SELECTED CHILD
 // ==========================================
 
-async function loadParentTeacherDirectory(studentId) {
+async function loadParentTeacherDirectory(
+    studentId,
+    selectionVersion = parentChildSelectionVersion,
+    schoolId = null
+) {
+
+    const isCurrentSelection = () =>
+        selectionVersion === parentChildSelectionVersion &&
+        selectedParentChild?.id === studentId;
 
     const teacherSelect = document.getElementById("parentContactTeacher");
     const subjectSelect = document.getElementById("parentContactSubject");
@@ -25218,9 +25297,11 @@ async function loadParentTeacherDirectory(studentId) {
         } = await supabaseClient
             .from("student_subjects")
             .select("subject_id")
-            .eq("student_id", studentId);
+            .eq("student_id", studentId)
+            .eq("school_id", schoolId);
 
         if (studentSubjectsError) throw studentSubjectsError;
+        if (!isCurrentSelection()) return;
 
         const subjectIds = [...new Set(
             (studentSubjects || []).map(item => item.subject_id).filter(Boolean)
@@ -25241,7 +25322,8 @@ async function loadParentTeacherDirectory(studentId) {
         } = await supabaseClient
             .from("subjects")
             .select("id, name, code")
-            .in("id", subjectIds);
+            .in("id", subjectIds)
+            .eq("school_id", schoolId);
 
         if (subjectsError) throw subjectsError;
 
@@ -25255,7 +25337,8 @@ async function loadParentTeacherDirectory(studentId) {
         } = await supabaseClient
             .from("teacher_subjects")
             .select("teacher_id, subject_id")
-            .in("subject_id", subjectIds);
+            .in("subject_id", subjectIds)
+            .eq("school_id", schoolId);
 
         if (assignmentsError) throw assignmentsError;
 
@@ -25277,11 +25360,13 @@ async function loadParentTeacherDirectory(studentId) {
             error: teachersError
         } = await supabaseClient
             .from("teachers")
-            .select("id, full_name, email, is_active")
+            .select("id, full_name, is_active")
             .in("id", teacherIds)
+            .eq("school_id", schoolId)
             .order("full_name", { ascending: true });
 
         if (teachersError) throw teachersError;
+        if (!isCurrentSelection()) return;
 
         parentTeacherDirectory = (teachers || []).filter(
             teacher => teacher.is_active !== false
@@ -25349,6 +25434,7 @@ async function loadParentTeacherDirectory(studentId) {
         }
 
     } catch (error) {
+        if (!isCurrentSelection()) return;
         console.error("PARENT TEACHER DIRECTORY ERROR:", error);
         teacherSelect.innerHTML =
             '<option value="">Unable to load teachers</option>';
@@ -25362,7 +25448,15 @@ async function loadParentTeacherDirectory(studentId) {
 // LOAD PARENT COMMUNICATION HISTORY
 // ==========================================
 
-async function loadParentTeacherMessages(studentId) {
+async function loadParentTeacherMessages(
+    studentId,
+    selectionVersion = parentChildSelectionVersion,
+    schoolId = null
+) {
+
+    const isCurrentSelection = () =>
+        selectionVersion === parentChildSelectionVersion &&
+        selectedParentChild?.id === studentId;
 
     const container =
         document.getElementById("parentTeacherMessagesList");
@@ -25391,9 +25485,11 @@ async function loadParentTeacherMessages(studentId) {
                 created_at
             `)
             .eq("student_id", studentId)
+            .eq("school_id", schoolId)
             .order("created_at", { ascending: false });
 
         if (messagesError) throw messagesError;
+        if (!isCurrentSelection()) return;
 
         const records = messages || [];
 
@@ -25425,8 +25521,10 @@ async function loadParentTeacherMessages(studentId) {
             } = await supabaseClient
                 .from("teachers")
                 .select("id, full_name")
-                .in("id", teacherIds);
+                .in("id", teacherIds)
+                .eq("school_id", schoolId);
 
+            if (!isCurrentSelection()) return;
             if (teachersError) {
                 console.warn("Parent message teacher names unavailable:", teachersError);
             } else {
@@ -25443,8 +25541,10 @@ async function loadParentTeacherMessages(studentId) {
             } = await supabaseClient
                 .from("subjects")
                 .select("id, name")
-                .in("id", subjectIds);
+                .in("id", subjectIds)
+                .eq("school_id", schoolId);
 
+            if (!isCurrentSelection()) return;
             if (subjectsError) {
                 console.warn("Parent message subject names unavailable:", subjectsError);
             } else {
@@ -25454,6 +25554,7 @@ async function loadParentTeacherMessages(studentId) {
             }
         }
 
+        if (!isCurrentSelection()) return;
         container.innerHTML = "";
 
         records.forEach(record => {
@@ -25572,6 +25673,7 @@ async function loadParentTeacherMessages(studentId) {
         });
 
     } catch (error) {
+        if (!isCurrentSelection()) return;
         console.error("PARENT COMMUNICATION HISTORY ERROR:", error);
         container.textContent =
             "Unable to load communication history. Please refresh the page.";
