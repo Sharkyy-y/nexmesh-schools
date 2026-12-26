@@ -25942,7 +25942,9 @@ if (
                 // REFRESH HISTORY
 
                 await loadParentTeacherMessages(
-                    targetChild.id
+                    targetChild.id,
+                    parentChildSelectionVersion,
+                    targetChild.school_id
                 );
 
 
