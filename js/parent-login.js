@@ -4,6 +4,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const identifierInput = document.getElementById("email");
     const message = document.getElementById("login-message");
     const parentPhoneHint = document.getElementById("parentPhoneHint");
+    const forgotPasswordLink = document.getElementById("forgotPasswordLink");
+    const nonParentPasswordHelp = document.getElementById("nonParentPasswordHelp");
     const roleInputs = document.querySelectorAll(
         'input[name="role"]'
     );
@@ -19,21 +21,27 @@ document.addEventListener("DOMContentLoaded", function () {
             'label[for="email"]'
         );
 
-        if (selectedRole === "parent") {
+        const isParent = selectedRole === "parent";
+
+        if (isParent) {
             label.textContent = "Username, phone number or email";
             identifierInput.placeholder =
                 "Enter your username or phone number";
-
-            if (parentPhoneHint) {
-                parentPhoneHint.hidden = false;
-            }
         } else {
             label.textContent = "Email address";
             identifierInput.placeholder = "you@example.com";
+        }
 
-            if (parentPhoneHint) {
-                parentPhoneHint.hidden = true;
-            }
+        if (parentPhoneHint) {
+            parentPhoneHint.hidden = !isParent;
+        }
+
+        if (forgotPasswordLink) {
+            forgotPasswordLink.hidden = !isParent;
+        }
+
+        if (nonParentPasswordHelp) {
+            nonParentPasswordHelp.hidden = isParent;
         }
     }
 
