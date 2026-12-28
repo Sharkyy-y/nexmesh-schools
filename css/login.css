@@ -239,6 +239,31 @@ input:focus {
 
     .login-section {
         min-height: 100vh;
+        padding: 32px 16px;
+    }
+
+    .login-box {
+        width: 100%;
+        max-width: 430px;
+    }
+
+    .login-heading {
+        margin-top: 42px;
+        margin-bottom: 30px;
+    }
+
+}
+
+@media (max-width: 360px) {
+
+    .login-section {
+        padding: 24px 14px;
+    }
+
+    input[type="text"],
+    input[type="email"],
+    input[type="password"] {
+        font-size: 13px;
     }
 
 }
