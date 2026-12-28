@@ -3,6 +3,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const form = document.getElementById("loginForm");
     const identifierInput = document.getElementById("email");
     const message = document.getElementById("login-message");
+    const parentPhoneHint = document.getElementById("parentPhoneHint");
     const roleInputs = document.querySelectorAll(
         'input[name="role"]'
     );
@@ -22,9 +23,17 @@ document.addEventListener("DOMContentLoaded", function () {
             label.textContent = "Username, phone number or email";
             identifierInput.placeholder =
                 "Enter your username or phone number";
+
+            if (parentPhoneHint) {
+                parentPhoneHint.hidden = false;
+            }
         } else {
             label.textContent = "Email address";
             identifierInput.placeholder = "you@example.com";
+
+            if (parentPhoneHint) {
+                parentPhoneHint.hidden = true;
+            }
         }
     }
 
