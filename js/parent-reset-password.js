@@ -12,6 +12,29 @@ document.addEventListener("DOMContentLoaded", () => {
     let recoverySessionReady = false;
     let recoveryUserId = null;
 
+    const recoveryStorageKey = "nexmeshParentRecoveryUserId";
+
+    function saveRecoveryUserId(userId) {
+        try {
+            if (userId) {
+                window.sessionStorage.setItem(recoveryStorageKey, userId);
+            } else {
+                window.sessionStorage.removeItem(recoveryStorageKey);
+            }
+        } catch (storageError) {
+            console.warn("Parent recovery session could not be remembered:", storageError);
+        }
+    }
+
+    function showRecoveryForm(userId) {
+        recoverySessionReady = true;
+        recoveryUserId = userId;
+        form.hidden = false;
+        message.style.color = "#15803d";
+        message.textContent =
+            "Recovery link verified. You can now set your new password.";
+    }
+
     form.hidden = true;
 
     message.style.color = "#dc2626";
@@ -28,18 +51,51 @@ document.addEventListener("DOMContentLoaded", () => {
     supabaseClient.auth.onAuthStateChange((event, session) => {
 
         if (event === "PASSWORD_RECOVERY" && session?.user) {
-
-            recoverySessionReady = true;
-            recoveryUserId = session.user.id;
-
-            form.hidden = false;
-
-            message.style.color = "#15803d";
-            message.textContent =
-                "Recovery link verified. You can now set your new password.";
-
+            saveRecoveryUserId(session.user.id);
+            showRecoveryForm(session.user.id);
+            return;
         }
 
+        if (event === "SIGNED_OUT") {
+            saveRecoveryUserId(null);
+            recoverySessionReady = false;
+            recoveryUserId = null;
+            form.hidden = true;
+        }
+
+    });
+
+    // Restore the recovery form after a refresh in the same browser tab.
+    // The stored user ID is only a continuity marker; getSession remains the
+    // authority for confirming that a real signed-in session still exists.
+    (async () => {
+        let savedRecoveryUserId = null;
+
+        try {
+            savedRecoveryUserId =
+                window.sessionStorage.getItem(recoveryStorageKey);
+        } catch (_) {
+            return;
+        }
+
+        if (!savedRecoveryUserId) return;
+
+        const { data: restoredSession, error: restoreError } =
+            await supabaseClient.auth.getSession();
+
+        if (
+            restoreError ||
+            !restoredSession?.session?.user ||
+            restoredSession.session.user.id !== savedRecoveryUserId
+        ) {
+            saveRecoveryUserId(null);
+            return;
+        }
+
+        showRecoveryForm(savedRecoveryUserId);
+    })().catch(error => {
+        console.warn("Parent recovery session restore failed:", error);
+        saveRecoveryUserId(null);
     });
 
     form.addEventListener("submit", async (event) => {
@@ -118,6 +174,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             recoverySessionReady = false;
             recoveryUserId = null;
+            saveRecoveryUserId(null);
             form.reset();
             form.hidden = true;
 
