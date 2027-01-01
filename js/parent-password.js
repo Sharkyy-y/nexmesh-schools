@@ -140,7 +140,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     "Your password was updated, but we could not confirm that other devices were signed out. Contact your school administrator if you notice unfamiliar activity.";
             } else {
                 showMessage(
-                    "Your password has been updated. Other active sessions have been signed out.",
+                    "Your password has been updated. Other devices will need to sign in again when their current sessions expire.",
                     true
                 );
             }
