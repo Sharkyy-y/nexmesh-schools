@@ -79,24 +79,35 @@ document.addEventListener("DOMContentLoaded", () => {
             const { data: profile, error: profileError } =
                 await supabaseClient
                     .from("profiles")
-                    .select("role")
+                    .select("role, is_active, school_id")
                     .eq("id", user.id)
-                    .single();
+                    .maybeSingle();
 
-            if (profileError || !profile || profile.role !== "parent") {
-                throw new Error("Parent account verification failed.");
+            if (
+                profileError ||
+                !profile ||
+                profile.role !== "parent" ||
+                profile.is_active !== true ||
+                !profile.school_id
+            ) {
+                throw new Error("Your active parent account could not be verified.");
             }
 
-            // VERIFY CURRENT PASSWORD
+            // VERIFY THE CURRENT PASSWORD AND CONFIRM THE SAME USER REAUTHENTICATED.
 
-            const { error: loginError } =
-                await supabaseClient.auth.signInWithPassword({
-                    email: user.email,
-                    password: currentPassword
-                });
+            const {
+                data: reauthenticated,
+                error: loginError
+            } = await supabaseClient.auth.signInWithPassword({
+                email: user.email,
+                password: currentPassword
+            });
 
-            if (loginError) {
-                throw new Error("Your current password is incorrect.");
+            if (
+                loginError ||
+                reauthenticated?.user?.id !== user.id
+            ) {
+                throw new Error("Your current password is incorrect or the account session changed.");
             }
 
             // UPDATE PASSWORD THROUGH SUPABASE AUTH
