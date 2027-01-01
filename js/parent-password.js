@@ -121,14 +121,29 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw updateError;
             }
 
+            // Keep this browser signed in, but revoke other active sessions.
+            const { error: otherSessionsError } =
+                await supabaseClient.auth.signOut({ scope: "others" });
+
             // CLEAR FORM AFTER SUCCESS
 
             form.reset();
 
-            showMessage(
-                "Your password has been updated successfully.",
-                true
-            );
+            if (otherSessionsError) {
+                console.warn(
+                    "Parent password changed, but other sessions could not be revoked:",
+                    otherSessionsError
+                );
+
+                message.style.color = "#b45309";
+                message.textContent =
+                    "Your password was updated, but we could not confirm that other devices were signed out. Contact your school administrator if you notice unfamiliar activity.";
+            } else {
+                showMessage(
+                    "Your password has been updated. Other active sessions have been signed out.",
+                    true
+                );
+            }
 
         } catch (error) {
 
