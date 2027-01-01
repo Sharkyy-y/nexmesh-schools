@@ -197,7 +197,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             message.style.color = "#15803d";
             message.textContent =
-                "Your password has been updated successfully. All active sessions have been signed out. You can now sign in again.";
+                "Your password has been updated successfully. This browser is signed out, and other devices will need to sign in again when their current sessions expire.";
 
         } catch (error) {
 
