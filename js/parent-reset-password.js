@@ -91,19 +91,24 @@ document.addEventListener("DOMContentLoaded", () => {
             const { data: profile, error: profileError } =
                 await supabaseClient
                     .from("profiles")
-                    .select("role")
+                    .select("role, is_active, school_id")
                     .eq("id", session.user.id)
                     .maybeSingle();
 
             if (profileError) throw profileError;
 
-            if (!profile || profile.role !== "parent") {
+            if (
+                !profile ||
+                profile.role !== "parent" ||
+                profile.is_active !== true ||
+                !profile.school_id
+            ) {
                 throw new Error(
-                    "This recovery page is only available to parent accounts."
+                    "This recovery page is only available to active parent accounts."
                 );
             }
 
-            // Update the password.
+            // Update the password only for the verified recovery-session user.
             const { error: updateError } =
                 await supabaseClient.auth.updateUser({
                     password: newPassword
@@ -111,18 +116,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (updateError) throw updateError;
 
-            // Sign out after a successful password reset.
-            await supabaseClient.auth.signOut();
-
             recoverySessionReady = false;
             recoveryUserId = null;
-
             form.reset();
             form.hidden = true;
 
+            // Revoke all active sessions after a recovery-driven password reset.
+            const { error: globalSignOutError } =
+                await supabaseClient.auth.signOut();
+
+            if (globalSignOutError) {
+                // A failed global sign-out can leave this browser session active.
+                // Clear this device locally even if the server cannot revoke others.
+                const { error: localSignOutError } =
+                    await supabaseClient.auth.signOut({ scope: "local" });
+
+                message.style.color = "#b45309";
+                message.textContent = localSignOutError
+                    ? "Your password was updated, but this browser could not be signed out automatically. Close this page and contact your school administrator."
+                    : "Your password was updated and this browser was signed out. We could not confirm that other devices were signed out, so contact your school administrator if you notice unfamiliar activity.";
+                return;
+            }
+
             message.style.color = "#15803d";
             message.textContent =
-                "Your password has been updated successfully. You can now sign in using your new password.";
+                "Your password has been updated successfully. All active sessions have been signed out. You can now sign in again.";
 
         } catch (error) {
 
